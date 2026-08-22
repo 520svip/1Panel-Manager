@@ -89,7 +89,7 @@ import { auth, isLoggedIn, panelsStore } from '@/stores';
 import { api, logout as apiLogout, checkAuth, setToken } from '@/api';
 import { toast } from '@/stores';
 import {
-  loadPanels, loadUiSettings, blankForm, savePanel, changePassword,
+  loadPanels, blankForm, savePanel, changePassword,
   openPanel,
 } from '@/stores/actions';
 import PanelForm from '@/components/PanelForm.vue';
@@ -126,7 +126,6 @@ async function submitLogin() {
     auth.token = data.token;
     loginPassword.value = '';
     loadPanels();
-    loadUiSettings();
   } catch (e) {
     toast(e.message, 'error');
   }
@@ -188,7 +187,6 @@ onMounted(async () => {
     const ok = await checkAuth();
     if (ok) {
       loadPanels();
-      loadUiSettings();
     } else {
       auth.token = '';
       setToken('');

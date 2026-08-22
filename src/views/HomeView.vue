@@ -35,14 +35,14 @@
       <div class="toolbar-row toolbar-actions">
         <label class="ctrl-label">
           <span class="switch">
-            <input type="checkbox" v-model="panelsStore.autoRefresh" @change="saveUiSettings" />
+            <input type="checkbox" v-model="panelsStore.autoRefresh" />
             <span class="slider"></span>
           </span>
           自动刷新
         </label>
         <label class="ctrl-label">
           间隔
-          <input type="number" min="1" v-model.number="panelsStore.interval" :disabled="!panelsStore.autoRefresh" @change="saveUiSettings" /> 秒
+          <input type="number" min="1" v-model.number="panelsStore.interval" :disabled="!panelsStore.autoRefresh" /> 秒
         </label>
         <button class="btn btn-sm" :disabled="panelsStore.loading" @click="refreshAll(false)">刷新全部</button>
       </div>
@@ -126,17 +126,18 @@ import icChevron from '@/assets/icons/chevron-down.svg?raw';
 import { panelsStore, monitorStore } from '@/stores';
 import {
   loadPanels, refreshPanel, refreshAll, openPanel, restartPanel, rebootPanel, deletePanel,
-  panelEntry, diskUsedPercent, saveUiSettings,
+  panelEntry, diskUsedPercent,
 } from '@/stores/actions';
 import { fetchMonitor } from '@/stores/actions';
 import { fmt, colorFor } from '@/utils/format';
+import { STORAGE_KEYS } from '@/utils/storageKeys';
 import { getToken } from '@/api';
 
 const router = useRouter();
 const appExpose = inject('appExpose', null);
 // 折叠状态持久化：无缓存默认展开；之前折叠则保持折叠
-const showFilters = ref(localStorage.getItem('home.showFilters') !== 'false');
-watch(showFilters, (v) => localStorage.setItem('home.showFilters', v ? 'true' : 'false'));
+const showFilters = ref(localStorage.getItem(STORAGE_KEYS.home.showFilters) !== 'false');
+watch(showFilters, (v) => localStorage.setItem(STORAGE_KEYS.home.showFilters, v ? 'true' : 'false'));
 
 const emptyList = computed(() => panelsStore.list.length === 0 && !panelsStore.loading);
 const categories = computed(() => {

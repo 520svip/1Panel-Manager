@@ -187,35 +187,6 @@ export async function doLogout() {
   setToken('');
 }
 
-// ---- UI 设置持久化 ----
-export async function loadUiSettings() {
-  try {
-    const s = await api('/api/settings/ui');
-    panelsStore.autoRefresh = s.listAutoRefresh;
-    panelsStore.interval = s.listInterval;
-    monitorStore.autoRefresh = s.monitorAutoRefresh;
-    monitorStore.interval = s.monitorInterval;
-  } catch (e) {
-    // 加载失败则保留默认值
-  }
-}
-
-export async function saveUiSettings() {
-  try {
-    await api('/api/settings/ui', {
-      method: 'POST',
-      body: {
-        listAutoRefresh: panelsStore.autoRefresh,
-        listInterval: panelsStore.interval,
-        monitorAutoRefresh: monitorStore.autoRefresh,
-        monitorInterval: monitorStore.interval,
-      },
-    });
-  } catch (e) {
-    // 静默忽略，避免打扰用户
-  }
-}
-
 // ---- 监控 ----
 export function normalizeHistory(history) {
   const series = {};

@@ -1,6 +1,7 @@
 // 全局状态管理（轻量级：用 reactive + module singleton）
-import { reactive, computed } from 'vue';
+import { reactive, computed, watch } from 'vue';
 import { getToken, setToken } from '@/api';
+import { STORAGE_KEYS } from '@/utils/storageKeys';
 
 // 认证状态
 export const auth = reactive({
@@ -21,6 +22,19 @@ window.addEventListener('1pm:auth-expired', () => {
   auth.token = '';
 });
 
+// 自动刷新设置：持久化到本地（localStorage），默认开启；首页 5s、面板管理页 3s
+function loadRefresh(scope, defaultInterval) {
+  const { auto, interval } = STORAGE_KEYS.refresh[scope];
+  const autoVal = localStorage.getItem(auto);
+  const intervalVal = localStorage.getItem(interval);
+  return {
+    autoRefresh: autoVal === null ? true : autoVal === 'true',
+    interval: intervalVal ? Number(intervalVal) : defaultInterval,
+  };
+}
+const homeRefresh = loadRefresh('home', 5);
+const dashboardRefresh = loadRefresh('dashboard', 3);
+
 // 面板列表状态
 export const panelsStore = reactive({
   list: [],
@@ -31,9 +45,9 @@ export const panelsStore = reactive({
   activeStatus: 'all',
   activeCategory: 'all',
   search: '',
-  // 列表 UI 设置
-  autoRefresh: true,
-  interval: 5,
+  // 列表 UI 设置（自动刷新，持久化到本地）
+  autoRefresh: homeRefresh.autoRefresh,
+  interval: homeRefresh.interval,
 });
 
 // 监控详情页状态
@@ -44,8 +58,8 @@ export const monitorStore = reactive({
   error: null,
   loading: false,
   lastUpdate: null,
-  interval: 3,
-  autoRefresh: true,
+  interval: dashboardRefresh.interval,
+  autoRefresh: dashboardRefresh.autoRefresh,
   activeTab: 'home', // home | apps | containers
   // 应用相关
   apps: [],
@@ -96,3 +110,14 @@ export function toast(msg, type = 'info', duration = 3000) {
     toastStore.visible = false;
   }, duration);
 }
+
+// 自动刷新设置持久化到本地
+const { home: homeKey, dashboard: dashboardKey } = STORAGE_KEYS.refresh;
+watch(() => [panelsStore.autoRefresh, panelsStore.interval], () => {
+  localStorage.setItem(homeKey.auto, String(panelsStore.autoRefresh));
+  localStorage.setItem(homeKey.interval, String(panelsStore.interval));
+});
+watch(() => [monitorStore.autoRefresh, monitorStore.interval], () => {
+  localStorage.setItem(dashboardKey.auto, String(monitorStore.autoRefresh));
+  localStorage.setItem(dashboardKey.interval, String(monitorStore.interval));
+});

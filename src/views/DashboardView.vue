@@ -11,14 +11,14 @@
       <div class="controls" v-if="!monError">
         <label>
           <span class="switch">
-            <input type="checkbox" v-model="monitorStore.autoRefresh" @change="saveUiSettings" />
+            <input type="checkbox" v-model="monitorStore.autoRefresh" />
             <span class="slider"></span>
           </span>
           自动刷新
         </label>
         <label>
           间隔
-          <input type="number" min="1" v-model.number="monitorStore.interval" :disabled="!monitorStore.autoRefresh" @change="saveUiSettings" /> 秒
+          <input type="number" min="1" v-model.number="monitorStore.interval" :disabled="!monitorStore.autoRefresh" /> 秒
         </label>
         <button class="btn btn-sm" :disabled="monitorStore.loading" @click="fetchMonitor">立即刷新</button>
       </div>
@@ -53,7 +53,7 @@ import ContainersTab from './dashboard/ContainersTab.vue';
 import { monitorStore, panelsStore } from '@/stores';
 import icBack from '@/assets/icons/chevron-left.svg?raw';
 import {
-  fetchMonitor, fetchApps, fetchContainerStats, fetchDockerStatus, fetchContainers, saveUiSettings,
+  fetchMonitor, fetchApps, fetchContainerStats, fetchDockerStatus, fetchContainers,
 } from '@/stores/actions';
 
 const router = useRouter();
