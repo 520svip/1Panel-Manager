@@ -20,7 +20,13 @@
 - **在线状态检测**：实时展示每台面板在线 / 离线。
 - **搜索与筛选**：按名称 / IP / 备注 / 分类搜索，按版本、状态、分类组合筛选（折叠状态本地记忆）。
 - **自动刷新**：首页（默认 5 秒）与面板管理页（默认 3 秒）支持自动刷新，开关与间隔本地持久化。
-- **应用管理**：启动 / 停止 / 重启 / 重建 / 升级 / 卸载，支持状态筛选与升级选项。
+- **应用管理**：启动 / 停止 / 重启 / 重建 / 升级 / 卸载，支持状态筛选与升级选项；V1/V2 卸载均可勾选「同时删除关联数据库」。
+- **应用商店**：搜索 / 分类筛选 / 分页浏览，支持安装应用。
+  - 安装流程自动适配：`/apps/:key` 取版本 → `/apps/detail/:id/:version/app` 取安装参数 → `/apps/install` 下发。
+  - 参数表单按类型渲染：文本 / 数字 / 密码（明文切换 + 随机生成）/ 下拉（含多选）/ 选择已安装应用（apps）与数据库服务（service 联动）。
+  - 选择 mysql / mariadb 数据库服务时展示「字符集 / 排序规则」下拉（V2 专属，数据来自 `/databases/format/options`；V1 不显示）。
+  - 切换版本自动重拉该版本的安装参数；必填参数缺失时提交前拦截。
+  - 重复安装按 1Panel 的 `limit` 字段判断：`limit === 1` 单实例（已安装即禁用），`limit !== 1` 可重复安装（显示「再次安装」）。
 - **容器管理**：Docker 状态、容器列表与批量操作、镜像管理、一键清理。
 - **电源操作**：重启面板 / 重启系统。
 - **后台鉴权**：密码登录、修改密码、会话失效自动登出、登录后路由恢复。
@@ -58,7 +64,8 @@ npm run stop       # 清理占用 3000 / 3001 的残留进程
 2. 面板卡片展示状态与占用，可「打开面板 / 管理面板 / 刷新 / 重启 / 重启系统 / 编辑 / 删除」。
 3. 首页工具栏支持搜索、组合筛选、自动刷新（间隔可配，本地记忆）。
 4. 面板管理页查看监控与趋势，管理应用与容器；自动刷新间隔可配，刷新后通过 URL hash 恢复视图。
-5. 右上角「设置」修改密码、「退出」销毁会话。
+5. 应用页点「＋ 安装应用」打开商店：搜索 / 按分类筛选，点卡片「安装」进入安装弹窗。选择版本后会自动加载该版本的安装参数；涉及数据库的应用（如 WordPress）需选择已安装的数据库服务，mysql / mariadb 还可配置字符集与排序规则。
+6. 右上角「设置」修改密码、「退出」销毁会话。
 
 ---
 
@@ -82,7 +89,7 @@ npm run stop       # 清理占用 3000 / 3001 的残留进程
 | **基础信息 API** | `GET /dashboard/base/:io/:net` | 同 V1 |
 | **实时监控 API** | `POST /dashboard/current`，body `{ioOption, netOption, scope}` | `GET /dashboard/current/:io/:net` |
 | **监控 scope** | 必须传 `"basic"` + `"ioNet"` 各一次再合并 | 无此参数 |
-| **卸载支持字段** | `forceDelete` / `deleteBackup` | `forceDelete` / `deleteBackup` / `deleteImage` / `deleteDB` / `taskID` |
+| **卸载支持字段** | `forceDelete` / `deleteBackup` / `deleteDB` | `forceDelete` / `deleteBackup` / `deleteDB` / `deleteImage` / `taskID` |
 | **同步应用商店** | `POST /apps/sync` | `POST /apps/sync/remote` + `POST /apps/sync/local` |
 | **升级检测** | `GET /apps/checkupdate` 后反向对比 | `POST /apps/installed/search` + `{update:true, sync:false}` |
 | **升级选项** | `backup` / `pullImage` | `backup` / `pullImage` / `deleteImage` |
@@ -92,6 +99,18 @@ npm run stop       # 清理占用 3000 / 3001 的残留进程
 | **Docker 状态** | 字符串（`"Stopped"` / `"Running"`） | 对象（`{isExist, isActive}`） |
 | **镜像大小** | 预格式化字符串 | 数字字节 |
 | **容器 stats** | `GET /containers/list/stats` 按 `containerID` 合并 | 同 V1 |
+
+应用安装流程 V1/V2 通用，差异已自动适配：
+
+| 项目 | V1 | V2 |
+| --- | --- | --- |
+| **应用概览** | `GET /apps/:key`（返回 `id` / `versions` / `type`） | 同 V1 |
+| **安装参数** | `GET /apps/detail/:appId/:version/app`，`type` 固定传 `app` | 同 V1 |
+| **已安装服务列表** | `GET /apps/services/:key` | 同 V1 |
+| **数据库字符集/排序规则** | 不支持（不显示） | `POST /databases/format/options` |
+| **安装请求** | `POST /apps/install`（`appDetailId` / `name` / `params`） | 同 V1（额外支持 `taskID` 等） |
+
+> 注意：`/apps/detail` 的 `type` 参数必须固定传 `app`（V1/V2 均如此）。若传 `AppDTO.type`（如 `runtime` / `website`），面板会查不到安装参数（`params` 为空）。
 
 > 若 V1 面板 CPU / 内存 / 磁盘全是 0，是因为 V1 在 `scope: "all"` 下不采集基础信息。本工具自动用 `scope: "basic"` 和 `scope: "ioNet"` 各调一次再合并，确保数据完整。
 
@@ -118,7 +137,7 @@ npm run stop       # 清理占用 3000 / 3001 的残留进程
 │   │   ├── DashboardView.vue # 面板管理页框架
 │   │   └── dashboard/        # 面板管理页各页签
 │   │       ├── HomeTab.vue   # 主机信息 / 实时指标 / 趋势
-│   │       ├── AppsTab.vue   # 应用列表 / 升级 / 卸载
+│   │       ├── AppsTab.vue   # 应用列表 / 升级 / 卸载 / 应用商店安装
 │   │       └── ContainersTab.vue # Docker / 容器 / 镜像
 │   ├── components/           # 通用组件
 │   ├── stores/               # 状态管理 + 业务操作
@@ -152,6 +171,13 @@ npm run stop       # 清理占用 3000 / 3001 的残留进程
 | POST | `/api/panels/:id/apps/:installId/op` | 应用操作（start/stop/restart/rebuild/upgrade/uninstall） |
 | POST | `/api/panels/:id/apps/sync` | 同步应用商店 |
 | GET | `/api/panels/:id/apps/:appKey/icon` | 应用图标代理 |
+| GET | `/api/panels/:id/apps/tags` | 应用商店分类标签 |
+| POST | `/api/panels/:id/apps/store/search` | 应用商店搜索（关键词 / 分类 / 分页） |
+| GET | `/api/panels/:id/apps/store/:key/info` | 应用概览（版本列表 `versions` / 真实 `appId`） |
+| GET | `/api/panels/:id/apps/store/:appId/detail` | 应用安装参数（`params` / `dockerCompose`） |
+| POST | `/api/panels/:id/apps/store/install` | 下发应用安装 |
+| GET | `/api/panels/:id/apps/store/services/:key` | 已安装服务实例列表（apps/service 参数联动） |
+| POST | `/api/panels/:id/apps/store/format-options` | 数据库字符集 / 排序规则选项 |
 | GET | `/api/panels/:id/containers` | 容器列表 |
 | POST | `/api/panels/:id/containers/op` | 容器操作（支持批量） |
 | GET | `/api/panels/:id/containers/stats` | 容器实时占用 |

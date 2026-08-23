@@ -97,9 +97,14 @@ const APP_STATUS_TEXT = {
   uninstall: '已卸载',
   creating: '创建中',
   installing: '安装中',
-  uninstalling: '卸载中',
-  rebuilding: '重建中',
+  installerr: '安装失败',
   upgrading: '升级中',
+  upgradeerr: '升级失败',
+  uperr: '启动失败',
+  uninstalling: '卸载中',
+  uninstallerr: '卸载失败',
+  rebuilding: '重建中',
+  rebuilderr: '重建失败',
   restarting: '重启中',
   stopping: '停止中',
   starting: '启动中',
@@ -115,7 +120,9 @@ export function appStatusClass(s) {
   if (!s) return 'unknown';
   const st = String(s).toLowerCase();
   if (st === 'running' || st === 'up') return 'online';
-  if (['creating', 'installing', 'uninstalling', 'rebuilding', 'upgrading', 'restarting', 'stopping', 'starting', 'deleting', 'unhealthy', 'error'].includes(st)) return 'warning';
+  // 失败态（InstallErr / UpgradeErr / UninstallErr 等）归为异常
+  if (/(err|error|fail)/.test(st)) return 'error';
+  if (['creating', 'installing', 'uninstalling', 'rebuilding', 'upgrading', 'restarting', 'stopping', 'starting', 'deleting', 'unhealthy'].includes(st)) return 'warning';
   return 'offline';
 }
 

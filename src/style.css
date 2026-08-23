@@ -98,6 +98,10 @@ a { color: var(--primary); text-decoration: none; }
 .badge.offline .dot { background: var(--red); }
 .badge.unknown { background: #f1f5f9; color: #64748b; }
 .badge.unknown .dot { background: #94a3b8; }
+.badge.warning { background: #fffbeb; color: #d97706; }
+.badge.warning .dot { background: var(--orange); }
+.badge.error { background: #fef2f2; color: #dc2626; }
+.badge.error .dot { background: var(--red); }
 
 /* ---------- 空状态 ---------- */
 .empty {

@@ -21,10 +21,10 @@
         <span>同时删除镜像（节省磁盘空间）</span>
       </label>
     </div>
-    <div class="field" v-if="!isV1">
+    <div class="field">
       <label class="checkbox-label">
         <input type="checkbox" v-model="opts.deleteDB" />
-        <span>同时删除关联数据库（V2）</span>
+        <span>同时删除关联数据库</span>
       </label>
     </div>
     <template #footer>

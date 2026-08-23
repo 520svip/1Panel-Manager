@@ -75,6 +75,21 @@ export const monitorStore = reactive({
   upgradeOpts: { backup: true, pullImage: true, deleteImage: false },
   uninstallApp: null,
   uninstallOpts: { forceDelete: false, deleteBackup: false, deleteImage: true, deleteDB: true },
+  // 应用商店相关（安装应用）
+  storeOpen: false,
+  storeLoading: false,
+  storeApps: [],
+  storeTotal: 0,
+  storePage: 1,
+  storePageSize: 18,
+  storeSearch: '',
+  storeTag: 'all',        // 'all' 或分类 key
+  storeTags: [],          // 分类列表 [{key,name}]
+  storeTagsLoading: false,
+  storeAppDetail: null,   // 当前选中的应用详情（含版本 + 安装参数）
+  storeDetailLoading: false,
+  storeInstalling: false,
+  storeInstallForm: { version: '', name: '', params: {}, pullImage: true },
   // 容器相关
   containers: [],
   containersLoading: false,

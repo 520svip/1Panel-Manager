@@ -12,6 +12,7 @@ import {
   searchContainers, operateContainers,
   getDockerStatus, operateDocker, pruneDocker, listImages, removeImages,
   listContainerStats,
+  searchAppStore, getAppTags, getAppDetail, getAppByKey, installApp, getAppServices, getDatabaseFormatOptions,
 } from './lib/panelApi.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -484,6 +485,121 @@ app.get('/api/panels/:id/apps/:appKey/icon', requireAuthLoose, async (req, res) 
   res.set('Content-Type', r.contentType);
   res.set('Cache-Control', 'public, max-age=86400');
   res.send(r.data);
+});
+
+// 应用商店分类标签
+app.get('/api/panels/:id/apps/tags', requireAuth, async (req, res) => {
+  const panel = getPanel(Number(req.params.id));
+  if (!panel) return res.status(404).json({ code: 404, message: '面板不存在' });
+  const r = await getAppTags(panel);
+  res.json({
+    code: r.ok ? 200 : 500,
+    message: r.ok ? null : (r.message || '获取分类失败'),
+    data: r.ok ? (r.data ?? []) : null,
+  });
+});
+
+// 已安装应用服务列表（type=apps 参数用于选择已安装的服务实例）
+app.get('/api/panels/:id/apps/store/services/:key', requireAuth, async (req, res) => {
+  const panel = getPanel(Number(req.params.id));
+  if (!panel) return res.status(404).json({ code: 404, message: '面板不存在' });
+  const r = await getAppServices(panel, String(req.params.key));
+  res.json({
+    code: r.ok ? 200 : 500,
+    message: r.ok ? null : (r.message || '获取服务列表失败'),
+    data: r.data,
+  });
+});
+
+// 数据库字符集/排序规则选项（安装涉及数据库的应用时使用）
+app.post('/api/panels/:id/apps/store/format-options', requireAuth, async (req, res) => {
+  const panel = getPanel(Number(req.params.id));
+  if (!panel) return res.status(404).json({ code: 404, message: '面板不存在' });
+  const name = String(req.body?.name || 'mysql');
+  const r = await getDatabaseFormatOptions(panel, name);
+  res.json({
+    code: r.ok ? 200 : 500,
+    message: r.ok ? null : (r.message || '获取字符集选项失败'),
+    data: r.data,
+  });
+});
+
+// 应用商店搜索（支持关键词 + 分类筛选 + 分页）
+app.post('/api/panels/:id/apps/store/search', requireAuth, async (req, res) => {
+  const panel = getPanel(Number(req.params.id));
+  if (!panel) return res.status(404).json({ code: 404, message: '面板不存在' });
+  const opts = req.body || {};
+  const r = await searchAppStore(panel, {
+    name: String(opts.name || ''),
+    tags: Array.isArray(opts.tags) ? opts.tags : [],
+    page: Number(opts.page || 1),
+    pageSize: Number(opts.pageSize || 18),
+    resource: opts.resource,
+    recommend: opts.recommend,
+    showCurrentArch: opts.showCurrentArch,
+    type: opts.type,
+  });
+  res.json({
+    code: r.ok ? 200 : 500,
+    message: r.ok ? null : (r.message || '搜索应用失败'),
+    data: r.data,
+  });
+});
+
+// 应用概览（按 key 查询，返回版本列表 versions）
+app.get('/api/panels/:id/apps/store/:key/info', requireAuth, async (req, res) => {
+  const panel = getPanel(Number(req.params.id));
+  if (!panel) return res.status(404).json({ code: 404, message: '面板不存在' });
+  const r = await getAppByKey(panel, String(req.params.key));
+  res.json({
+    code: r.ok ? 200 : 500,
+    message: r.ok ? null : (r.message || '获取应用信息失败'),
+    data: r.data,
+  });
+});
+
+// 应用详情（安装前获取某版本的参数 / compose；version 必填）
+app.get('/api/panels/:id/apps/store/:appId/detail', requireAuth, async (req, res) => {
+  const panel = getPanel(Number(req.params.id));
+  if (!panel) return res.status(404).json({ code: 404, message: '面板不存在' });
+  const appId = Number(req.params.appId);
+  const { version, type } = req.query;
+  if (!version) return res.status(400).json({ code: 400, message: '缺少 version 参数' });
+  const r = await getAppDetail(panel, appId, String(version), String(type || ''));
+  res.json({
+    code: r.ok ? 200 : 500,
+    message: r.ok ? null : (r.message || '获取应用详情失败'),
+    data: r.data,
+  });
+});
+
+// 安装应用
+app.post('/api/panels/:id/apps/store/install', requireAuth, async (req, res) => {
+  const panel = getPanel(Number(req.params.id));
+  if (!panel) return res.status(404).json({ code: 404, message: '面板不存在' });
+  const b = req.body || {};
+  if (!b.appDetailId || !b.name) {
+    return res.status(400).json({ code: 400, message: '缺少 appDetailId 或 name' });
+  }
+  const r = await installApp(panel, {
+    appDetailId: Number(b.appDetailId),
+    name: String(b.name),
+    type: b.type,
+    version: b.version,
+    appKey: b.appKey,
+    pullImage: b.pullImage,
+    params: b.params,
+    dockerCompose: b.dockerCompose,
+    taskID: b.taskID,
+    advanced: b.advanced,
+    containerName: b.containerName,
+    allowPort: b.allowPort,
+  });
+  res.json({
+    code: r.ok ? 200 : 500,
+    message: r.ok ? (r.data?.message || '安装已下发') : (r.message || '安装失败'),
+    data: r.data,
+  });
 });
 
 app.post('/api/panels/:id/apps/sync', requireAuth, async (req, res) => {

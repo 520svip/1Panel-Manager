@@ -18,6 +18,15 @@ async function mapLimit(items, limit, fn) {
 
 export const REFRESH_CONCURRENCY = 5; // 同时刷新最多 5 台
 
+// 生成随机密码：默认前缀 + "_" + 6 位随机字符（1Panel random 字段约定格式）
+export function randomPassword(prefix) {
+  const base = prefix !== undefined && prefix !== null && prefix !== '' ? String(prefix) : 'pwd';
+  const chars = 'abcdefghijklmnopqrstuvwxyz0123456789';
+  let suffix = '';
+  for (let i = 0; i < 6; i++) suffix += chars[Math.floor(Math.random() * chars.length)];
+  return `${base}_${suffix}`;
+}
+
 export function normalizeEntry(entry) {
   if (!entry) return '';
   let e = String(entry).trim();
@@ -279,6 +288,8 @@ export async function operateApp(app, operate) {
   const labels = { start: '启动', stop: '停止', restart: '重启', rebuild: '重建', uninstall: '卸载' };
   const label = labels[operate] || operate;
   if (operate === 'uninstall') {
+    // 每次打开卸载弹窗都重置勾选为默认，避免上一次的选择被缓存
+    monitorStore.uninstallOpts = { forceDelete: false, deleteBackup: false, deleteImage: true, deleteDB: true };
     monitorStore.uninstallApp = app;
     return;
   }
@@ -317,11 +328,11 @@ export async function doUninstall() {
       forceDelete: !!opts.forceDelete,
       deleteBackup: !!opts.deleteBackup,
     };
+    // 删除关联数据库：V1/V2 均支持（V1 的 AppInstalledOperate 含 deleteDB 字段）
+    if (opts.deleteDB) extra.deleteDB = true;
     if (isV2) {
-      // V2 才支持 deleteImage / deleteDB / taskID
+      // V2 才支持 deleteImage / taskID
       if (opts.deleteImage) extra.deleteImage = true;
-      // V2 默认勾选"删除关联数据库"
-      if (opts.deleteDB) extra.deleteDB = true;
       extra.taskID = crypto.randomUUID();
     }
     const r = await api(`/api/panels/${monitorStore.id}/apps/${app.id}/op`, {
@@ -418,6 +429,324 @@ export function diskUsedPercent(p) {
   const total = disks.reduce((s, d) => s + (Number(d.total) || 0), 0);
   if (!total) return null;
   return (used / total) * 100;
+}
+
+// ---- 应用商店（安装应用） ----
+
+// 打开应用商店：初始化分类 + 拉第一页
+export async function openAppStore() {
+  monitorStore.storeOpen = true;
+  monitorStore.storePage = 1;
+  monitorStore.storeSearch = '';
+  monitorStore.storeTag = 'all';
+  monitorStore.storeApps = [];
+  await loadStoreTags();
+  await searchStoreApps(true);
+}
+
+// 加载分类标签（V1/V2 均走 /apps/tags，由 panelApi 自动拼版本前缀）
+export async function loadStoreTags() {
+  const id = monitorStore.id;
+  if (!id) return;
+  monitorStore.storeTagsLoading = true;
+  try {
+    const r = await api(`/api/panels/${id}/apps/tags`);
+    if (Array.isArray(r)) {
+      const tags = r
+        .map((t) => {
+          // 兼容多种真实返回：字符串数组 / {key,name} / {id,key,name}
+          if (typeof t === 'string') return { key: t, name: t };
+          const key = String(t.key ?? t.id ?? t.name ?? '');
+          // Key 始终有值（英文标识）；Name 有中文翻译则优先显示
+          const name = String(t.name || key);
+          return { key, name: name || key };
+        })
+        .filter((t) => t.key);
+      monitorStore.storeTags = tags;
+    } else {
+      monitorStore.storeTags = [];
+    }
+  } catch {
+    monitorStore.storeTags = [];
+  } finally {
+    monitorStore.storeTagsLoading = false;
+  }
+}
+
+// 搜索应用商店（支持关键词 + 分类 + 分页；V1 自动从结果聚合分类）
+export async function searchStoreApps(reset = false) {
+  const id = monitorStore.id;
+  if (!id) return;
+  if (reset) monitorStore.storePage = 1;
+  monitorStore.storeLoading = true;
+  try {
+    const token = getToken();
+    const r = await api(`/api/panels/${id}/apps/store/search`, {
+      method: 'POST',
+      body: {
+        name: monitorStore.storeSearch,
+        tags: monitorStore.storeTag === 'all' ? [] : [monitorStore.storeTag],
+        page: monitorStore.storePage,
+        pageSize: monitorStore.storePageSize,
+      },
+    });
+    const list = (r?.items ?? r ?? []).map((a) => {
+      const iconRaw = a.icon;
+      let iconUrl = '';
+      if (iconRaw && typeof iconRaw === 'string' && iconRaw.length) {
+        iconUrl = iconRaw.startsWith('data:') ? iconRaw : `data:image/png;base64,${iconRaw}`;
+      }
+      if (!iconUrl && a.key) {
+        iconUrl = `/api/panels/${id}/apps/${encodeURIComponent(a.key)}/icon`;
+        if (token) iconUrl += `?token=${encodeURIComponent(token)}`;
+      }
+      return { ...a, iconUrl, installed: !!a.installed };
+    });
+    monitorStore.storeApps = list;
+    monitorStore.storeTotal = Number(r?.total ?? list.length);
+    // V1 无独立 tags 接口，从本页结果聚合分类
+    if (monitorStore.storeTags.length === 0) {
+      const agg = new Map();
+      for (const a of list) {
+        const tags = Array.isArray(a.tags) ? a.tags : [];
+        for (const t of tags) {
+          if (typeof t === 'string') agg.set(t, t);
+          else if (t && t.key) agg.set(String(t.key), String(t.name ?? t.key));
+        }
+      }
+      if (agg.size) {
+        monitorStore.storeTags = [...agg].map(([key, name]) => ({ key, name }));
+      }
+    }
+  } catch (e) {
+    toast(e.message, 'error');
+  } finally {
+    monitorStore.storeLoading = false;
+  }
+}
+
+// 翻页
+export async function storeChangePage(page) {
+  monitorStore.storePage = page;
+  await searchStoreApps();
+}
+
+// 切换分类 / 搜索时重置到第一页
+export async function storeApplyFilter() {
+  await searchStoreApps(true);
+}
+
+// 打开安装弹窗：先用 key 拉版本列表，再拉首个版本的详情（参数 / compose）
+export async function openStoreInstall(app) {
+  const id = monitorStore.id;
+  if (!id) return;
+  monitorStore.storeAppDetail = app;
+  monitorStore.storeDetailLoading = true;
+  monitorStore.storeInstallForm = {
+    version: '',
+    name: app.name,
+    params: {},
+    pullImage: true,
+  };
+  try {
+    // 第一步：按 key 获取应用主体（/apps/:key），拿到面板真实 appId、type、versions
+    const info = await api(`/api/panels/${id}/apps/store/${encodeURIComponent(app.key || app.id)}/info`);
+    const appId = info?.id ?? app.id;                 // 面板真实 appId（detail 要用）
+    const appType = info?.type ?? app.type ?? '';      // 面板 appType（detail 要用）
+    const versions = Array.isArray(info?.versions) ? info.versions : (app.versions || []);
+    const firstVersion = versions[0] || '';
+    if (!firstVersion) {
+      throw new Error('该应用无可安装版本');
+    }
+    // 第二步：拉该版本的详情（参数、compose 等），version 必填
+    // /apps/detail/:appId/:version/:type，其中 appId/type 均来自第一步的 AppDTO
+    const detail = await api(`/api/panels/${id}/apps/store/${appId}/detail?version=${encodeURIComponent(firstVersion)}&type=${encodeURIComponent(appType)}`);
+    // V2 的 params 是对象 { formFields: [...] }；V1 的 params 直接是数组 AppParam[]
+    const rawParams = detail?.params;
+    const rawList = Array.isArray(rawParams)
+      ? rawParams
+      : (rawParams && Array.isArray(rawParams.formFields) ? rawParams.formFields : []);
+    // 归一化字段名：V2 用 envKey/default/labelZh，V1 用 key/value/label
+    // 注意：key 必须是 envKey（面板按 envKey 识别安装参数），不能改用 labelZh，否则安装会失败
+    // label（显示名）统一用 labelZh；select 保留 values/multiple 供前端渲染选项
+    const paramsSchema = rawList.map((p) => ({
+      key: p.envKey ?? p.key,
+      label: p.labelZh || p.labelEn || p.label || p.envKey || p.key,
+      value: p.default !== undefined ? p.default : p.value,
+      type: p.type || 'text',
+      required: !!p.required,
+      multiple: !!p.multiple,
+      values: p.values,
+      // 密码字段是否支持随机生成（random: true）
+      random: !!p.random,
+      // apps 类型带关联子参数（service 类型，如 PANEL_DB_HOST 选择已安装实例）
+      child: p.child,
+    }));
+    // 预填每个安装参数的默认值（多选 select 的默认值为数组；random 密码字段生成随机值）
+    const params = {};
+    for (const p of paramsSchema) {
+      if (!p || p.key == null) continue;
+      if (p.multiple) {
+        if (Array.isArray(p.value)) params[p.key] = [...p.value];
+        else if (p.value != null && p.value !== '') params[p.key] = [String(p.value)];
+        else params[p.key] = [];
+      } else if (p.random && p.type === 'password') {
+        // random 密码：默认值 + 6 位随机字符（1Panel 面板约定格式）
+        params[p.key] = randomPassword(p.value);
+      } else if (p.value !== undefined && p.value !== '') {
+        params[p.key] = p.value;
+      }
+      // apps 子参数也预填默认值
+      if (p.child?.envKey && p.child.default !== undefined && p.child.default !== '') {
+        params[p.child.envKey] = p.child.default;
+      }
+    }
+    monitorStore.storeInstallForm = {
+      version: firstVersion,
+      name: app.name,
+      params,
+      pullImage: true,
+    };
+    monitorStore.storeAppDetail = {
+      ...app,
+      appId,                 // 面板真实 appId（安装时传给后端）
+      appType,               // 面板 appType
+      appDetailId: detail?.id, // 安装详情 id（提交安装用）
+      detail: detail || {},
+      versions,
+      paramsSchema,
+    };
+  } catch (e) {
+    toast(e.message, 'error');
+    monitorStore.storeAppDetail = { ...app, detail: {}, versions: app.versions || [], paramsSchema: [] };
+  } finally {
+    monitorStore.storeDetailLoading = false;
+  }
+}
+
+// 切换版本：重新拉该版本的详情（参数、compose 等），更新字段
+export async function storeChangeVersion() {
+  const id = monitorStore.id;
+  const app = monitorStore.storeAppDetail;
+  if (!id || !app) return;
+  const version = monitorStore.storeInstallForm.version;
+  if (!version) return;
+  const appId = app.appId ?? app.id;
+  const appType = app.appType || app.type || '';
+  monitorStore.storeDetailLoading = true;
+  try {
+    const detail = await api(`/api/panels/${id}/apps/store/${appId}/detail?version=${encodeURIComponent(version)}&type=${encodeURIComponent(appType)}`);
+    const rawParams = detail?.params;
+    const rawList = Array.isArray(rawParams)
+      ? rawParams
+      : (rawParams && Array.isArray(rawParams.formFields) ? rawParams.formFields : []);
+    const paramsSchema = rawList.map((p) => ({
+      key: p.envKey ?? p.key,
+      label: p.labelZh || p.labelEn || p.label || p.envKey || p.key,
+      value: p.default !== undefined ? p.default : p.value,
+      type: p.type || 'text',
+      required: !!p.required,
+      multiple: !!p.multiple,
+      values: p.values,
+      random: !!p.random,
+      child: p.child,
+    }));
+    // 预填默认值（保留已填写的值，仅对未填写的字段补默认；多选补默认数组；random 密码生成随机值）
+    const params = { ...monitorStore.storeInstallForm.params };
+    for (const p of paramsSchema) {
+      if (!p || p.key == null || params[p.key] !== undefined) continue;
+      if (p.multiple) {
+        if (Array.isArray(p.value)) params[p.key] = [...p.value];
+        else if (p.value != null && p.value !== '') params[p.key] = [String(p.value)];
+        else params[p.key] = [];
+      } else if (p.random && p.type === 'password') {
+        params[p.key] = randomPassword(p.value);
+      } else if (p.value !== undefined && p.value !== '') {
+        params[p.key] = p.value;
+      }
+      if (p.child?.envKey && params[p.child.envKey] === undefined && p.child.default !== undefined && p.child.default !== '') {
+        params[p.child.envKey] = p.child.default;
+      }
+    }
+    monitorStore.storeInstallForm = {
+      ...monitorStore.storeInstallForm,
+      version,
+      params,
+    };
+    monitorStore.storeAppDetail = {
+      ...app,
+      appDetailId: detail?.id,
+      detail: detail || {},
+      paramsSchema,
+    };
+  } catch (e) {
+    toast(e.message, 'error');
+  } finally {
+    monitorStore.storeDetailLoading = false;
+  }
+}
+
+// 提交安装
+export async function submitStoreInstall() {
+  const id = monitorStore.id;
+  const app = monitorStore.storeAppDetail;
+  if (!id || !app) return;
+  if (!monitorStore.storeInstallForm.name?.trim()) {
+    toast('请填写应用名称', 'error');
+    return;
+  }
+  // 应用名用作 compose 服务名，不能含中文/空格/大写，否则面板安装会失败（InstallErr）
+  const name = monitorStore.storeInstallForm.name.trim();
+  if (!/^[a-z0-9][a-z0-9_-]*$/.test(name)) {
+    toast('应用名称仅支持小写字母、数字、中划线、下划线，且以字母或数字开头（作为容器/服务名）', 'error');
+    return;
+  }
+  // 必填参数校验（含 apps 关联的 service 子参数）
+  const schema = app.paramsSchema || [];
+  for (const p of schema) {
+    if (p.required) {
+      const v = monitorStore.storeInstallForm.params[p.key];
+      if (v === undefined || v === null || String(v).trim() === '') {
+        toast(`请填写必填参数：${p.label || p.key}`, 'error');
+        return;
+      }
+    }
+    // apps 类型的 child（service 子参数）必填校验
+    const children = Array.isArray(p.child) ? p.child : (p.child ? [p.child] : []);
+    for (const sub of children) {
+      if (sub && sub.required) {
+        const sv = monitorStore.storeInstallForm.params[sub.envKey];
+        if (sv === undefined || sv === null || String(sv).trim() === '') {
+          toast(`请选择必填的${sub.labelZh || sub.labelEn || sub.label || sub.envKey}`, 'error');
+          return;
+        }
+      }
+    }
+  }
+  monitorStore.storeInstalling = true;
+  try {
+    const r = await api(`/api/panels/${id}/apps/store/install`, {
+      method: 'POST',
+      body: {
+        appDetailId: app.appDetailId ?? app.id,
+        name: monitorStore.storeInstallForm.name.trim(),
+        version: monitorStore.storeInstallForm.version,
+        type: app.appType || app.type || '',
+        appKey: app.key || '',
+        pullImage: monitorStore.storeInstallForm.pullImage,
+        params: monitorStore.storeInstallForm.params,
+      },
+    });
+    toast(r?.message || '安装已下发', 'success');
+    monitorStore.storeAppDetail = null;
+    // 刷新已安装列表 & 关闭商店
+    setTimeout(fetchApps, 1500);
+    monitorStore.storeOpen = false;
+  } catch (e) {
+    toast(e.message, 'error');
+  } finally {
+    monitorStore.storeInstalling = false;
+  }
 }
 
 // ---- 容器 ----
