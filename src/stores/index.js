@@ -60,7 +60,14 @@ export const monitorStore = reactive({
   lastUpdate: null,
   interval: dashboardRefresh.interval,
   autoRefresh: dashboardRefresh.autoRefresh,
-  activeTab: 'home', // home | apps | containers
+  activeTab: 'home', // home | apps | containers | terminal
+  // 终端相关
+  terminalHosts: [],
+  terminalHostsLoading: false,
+  terminalLocal: null,       // { id:'local', name, addr, ... }
+  terminalCommands: [],
+  terminalCommandsLoading: false,
+  terminalSettings: null,
   // 应用相关
   apps: [],
   appsLoading: false,

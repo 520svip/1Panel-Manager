@@ -1,7 +1,9 @@
 import express from 'express';
 import path from 'node:path';
+import http from 'node:http';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
+import { WebSocketServer, WebSocket } from 'ws';
 import {
   listPanels, getPanel, createPanel, updatePanel, deletePanel, getSetting, setSetting,
 } from './lib/db.js';
@@ -13,6 +15,7 @@ import {
   getDockerStatus, operateDocker, pruneDocker, listImages, removeImages,
   listContainerStats,
   searchAppStore, getAppTags, getAppDetail, getAppByKey, installApp, getAppServices, getDatabaseFormatOptions,
+  searchTerminalHosts, getTerminalCommandTree, getTerminalSettings, buildTerminalWs,
 } from './lib/panelApi.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -759,6 +762,69 @@ app.post('/api/panels/:id/images/remove', requireAuth, async (req, res) => {
   });
 });
 
+// ---------- 终端（主机） ----------
+// 测试环境（演示）禁止使用终端：防止恶意输入命令
+function denyTerminalInTest(req, res, next) {
+  if (isTest) {
+    return res.status(403).json({ code: 403, message: '当前为测试演示环境，禁止使用终端' });
+  }
+  next();
+}
+
+// 终端主机列表：本地主机 + 已添加的远程主机（下拉选择用）
+app.get('/api/panels/:id/terminal/hosts', requireAuth, denyTerminalInTest, async (req, res) => {
+  const panel = getPanel(Number(req.params.id));
+  if (!panel) return res.status(404).json({ code: 404, message: '面板不存在' });
+  const r = await searchTerminalHosts(panel);
+  const raw = r.ok
+    ? (Array.isArray(r.data?.items) ? r.data.items : (Array.isArray(r.data) ? r.data : []))
+    : [];
+  const normalize = (h) => ({
+    id: h?.id,
+    name: h?.name || h?.addr || h?.address || '',
+    addr: h?.addr || h?.address || '',
+    user: h?.user || '',
+    port: h?.port || 22,
+  });
+  let local = null;
+  const hosts = raw.map(normalize).filter((h) => h.id != null || h.addr);
+  if (panel.version === 'v1') {
+    // V1 本地主机也在主机列表中（addr 为 127.0.0.1），终端走 /terminals?id=<id>
+    const idx = hosts.findIndex((h) => /127\.0\.0\.1|localhost/.test(String(h.addr || '')));
+    if (idx >= 0) {
+      const [loc] = hosts.splice(idx, 1);
+      local = { id: loc.id, name: loc.name || '本地主机', addr: loc.addr, user: loc.user, port: loc.port };
+    } else {
+      // 未从列表识别到本地主机时，V1 默认本地主机 id=1
+      local = { id: 1, name: '本地主机', addr: '127.0.0.1' };
+    }
+  } else {
+    // V2 本地终端走 /hosts/terminal/local
+    local = { id: 'local', name: '本地主机', addr: '127.0.0.1' };
+  }
+  res.json({ code: 200, data: { local, hosts } });
+});
+
+// 快速命令树
+app.get('/api/panels/:id/terminal/commands', requireAuth, denyTerminalInTest, async (req, res) => {
+  const panel = getPanel(Number(req.params.id));
+  if (!panel) return res.status(404).json({ code: 404, message: '面板不存在' });
+  const r = await getTerminalCommandTree(panel);
+  res.json({
+    code: r.ok ? 200 : 500,
+    message: r.ok ? null : (r.message || '获取快速命令失败'),
+    data: r.ok ? r.data : null,
+  });
+});
+
+// 终端配置（V2 专属：字体 / 主题等）
+app.get('/api/panels/:id/terminal/settings', requireAuth, denyTerminalInTest, async (req, res) => {
+  const panel = getPanel(Number(req.params.id));
+  if (!panel) return res.status(404).json({ code: 404, message: '面板不存在' });
+  const r = await getTerminalSettings(panel);
+  res.json({ code: 200, data: r.ok ? r.data : null });
+});
+
 // SPA 回退（非 API 的 GET 请求返回 index.html）
 app.use((req, res, next) => {
   if (req.method === 'GET' && !req.path.startsWith('/api/')) {
@@ -768,7 +834,110 @@ app.use((req, res, next) => {
   next();
 });
 
-app.listen(LISTEN_PORT, HOST, () => {
+// ---------- 终端 WebSocket 代理 ----------
+// 浏览器无法为 WebSocket 设置 1Panel 签名头，由后端代理到 1Panel 并双向透传消息。
+// 浏览器 → 后端鉴权：?token=<会话 token>；后端 → 1Panel 鉴权：1Panel-Token / 1Panel-Timestamp 头。
+function b64encode(s) {
+  return Buffer.from(String(s), 'utf8').toString('base64');
+}
+
+function sendTerminalError(ws, text) {
+  try {
+    if (ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify({ type: 'cmd', data: b64encode(`\r\n\u001b[31m${text}\u001b[0m\r\n`) }));
+    }
+  } catch { /* ignore */ }
+}
+
+function handleTerminalProxy(browserWs, panel, params) {
+  const hostKey = params.get('host') || 'local';
+  const cols = params.get('cols') || '80';
+  const rows = params.get('rows') || '24';
+
+  let target;
+  try {
+    target = buildTerminalWs(panel, hostKey, cols, rows);
+  } catch (e) {
+    sendTerminalError(browserWs, `连接失败：${e.message}`);
+    browserWs.close();
+    return;
+  }
+
+  let upstream;
+  try {
+    upstream = new WebSocket(target.url, { headers: target.headers });
+  } catch (e) {
+    sendTerminalError(browserWs, `连接失败：${e.message}`);
+    browserWs.close();
+    return;
+  }
+
+  let closed = false;
+  const cleanup = () => {
+    if (closed) return;
+    closed = true;
+    try { browserWs.close(); } catch { /* ignore */ }
+    try { upstream.close(); } catch { /* ignore */ }
+  };
+
+  upstream.on('open', () => {
+    // 上行通道已建立，等待浏览器发送数据即可
+  });
+  upstream.on('message', (data, isBinary) => {
+    if (browserWs.readyState === WebSocket.OPEN) {
+      browserWs.send(isBinary ? data : data.toString());
+    }
+  });
+  upstream.on('error', (e) => {
+    sendTerminalError(browserWs, `连接面板终端失败：${e?.message || '未知错误'}`);
+    cleanup();
+  });
+  upstream.on('close', cleanup);
+
+  browserWs.on('message', (data, isBinary) => {
+    if (upstream.readyState === WebSocket.OPEN) {
+      upstream.send(isBinary ? data : data.toString());
+    }
+  });
+  browserWs.on('close', () => { try { upstream.close(); } catch { /* ignore */ } });
+  browserWs.on('error', cleanup);
+}
+
+const server = http.createServer(app);
+const wss = new WebSocketServer({ noServer: true });
+
+server.on('upgrade', (req, socket, head) => {
+  let url;
+  try { url = new URL(req.url, 'http://localhost'); } catch { socket.destroy(); return; }
+  const m = url.pathname.match(/^\/api\/panels\/(\d+)\/terminal$/);
+  if (!m) { socket.destroy(); return; }
+
+  // 测试环境（演示）禁止建立终端 WebSocket，防止恶意输入命令
+  if (isTest) {
+    socket.write('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n');
+    socket.destroy();
+    return;
+  }
+
+  const token = url.searchParams.get('token') || '';
+  if (!validateSession(token)) {
+    socket.write('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n');
+    socket.destroy();
+    return;
+  }
+  const panel = getPanel(Number(m[1]));
+  if (!panel) {
+    socket.write('HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n');
+    socket.destroy();
+    return;
+  }
+
+  wss.handleUpgrade(req, socket, head, (ws) => {
+    handleTerminalProxy(ws, panel, url.searchParams);
+  });
+});
+
+server.listen(LISTEN_PORT, HOST, () => {
   const showHost = HOST === '0.0.0.0' || HOST === '::' ? 'localhost' : HOST;
   if (isDev) {
     console.log(`[1Panel Manager] 后端已启动（内部端口）：http://${showHost}:${LISTEN_PORT}`);

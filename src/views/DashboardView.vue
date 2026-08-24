@@ -35,11 +35,13 @@
         <button class="tab" :class="{ active: monitorStore.activeTab === 'home' }" @click="switchTab('home')">首页</button>
         <button class="tab" :class="{ active: monitorStore.activeTab === 'apps' }" @click="switchTab('apps')">应用</button>
         <button class="tab" :class="{ active: monitorStore.activeTab === 'containers' }" @click="switchTab('containers')">容器</button>
+        <button class="tab" :class="{ active: monitorStore.activeTab === 'terminal' }" @click="switchTab('terminal')">终端</button>
       </div>
 
       <HomeTab v-if="monitorStore.activeTab === 'home'" />
       <AppsTab v-if="monitorStore.activeTab === 'apps'" />
       <ContainersTab v-if="monitorStore.activeTab === 'containers'" />
+      <TerminalTab v-if="monitorStore.activeTab === 'terminal'" />
     </template>
   </div>
 </template>
@@ -50,6 +52,7 @@ import { useRouter } from 'vue-router';
 import HomeTab from './dashboard/HomeTab.vue';
 import AppsTab from './dashboard/AppsTab.vue';
 import ContainersTab from './dashboard/ContainersTab.vue';
+import TerminalTab from './dashboard/TerminalTab.vue';
 import { monitorStore, panelsStore } from '@/stores';
 import icBack from '@/assets/icons/chevron-left.svg?raw';
 import {
@@ -76,6 +79,7 @@ function switchTab(tab) {
   if (tab === 'home') fetchMonitor();
   else if (tab === 'apps') fetchApps();
   else if (tab === 'containers') { fetchDockerStatus(); fetchContainers(); }
+  // 终端页签由 TerminalTab 自行初始化（主机列表 / 快速命令 / 配置）
 }
 
 let monitorTimer = null;
@@ -112,6 +116,11 @@ onMounted(() => {
   monitorStore.showImages = false;
   monitorStore.activeTab = 'home';
   monitorStore.error = null;
+  // 终端状态重置
+  monitorStore.terminalHosts = [];
+  monitorStore.terminalLocal = null;
+  monitorStore.terminalCommands = [];
+  monitorStore.terminalSettings = null;
   fetchMonitor();
   startMonitorRefresh();
 });

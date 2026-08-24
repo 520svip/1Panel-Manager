@@ -29,8 +29,8 @@ export default defineConfig({
     port: Number(process.env.VITE_PORT) || 3000,
     strictPort: true,
     proxy: {
-      // 把后端 API 代理到内部 Express（默认 3001）
-      '/api': { target: 'http://localhost:3001', changeOrigin: true },
+      // 把后端 API 代理到内部 Express（默认 3001）；ws: true 同时代理 WebSocket（终端）
+      '/api': { target: 'http://localhost:3001', changeOrigin: true, ws: true },
     },
   },
   resolve: {

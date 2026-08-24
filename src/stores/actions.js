@@ -749,6 +749,55 @@ export async function submitStoreInstall() {
   }
 }
 
+// ---- 终端（主机） ----
+
+// 主机列表（本地主机 + 已添加的远程主机）
+export async function fetchTerminalHosts() {
+  const id = monitorStore.id;
+  if (!id) return;
+  if (monitorStore.terminalHostsLoading) return;
+  monitorStore.terminalHostsLoading = true;
+  try {
+    const data = await api(`/api/panels/${id}/terminal/hosts`);
+    monitorStore.terminalLocal = data?.local || null;
+    monitorStore.terminalHosts = data?.hosts || [];
+  } catch (e) {
+    toast(e.message, 'error');
+    monitorStore.terminalLocal = null;
+    monitorStore.terminalHosts = [];
+  } finally {
+    monitorStore.terminalHostsLoading = false;
+  }
+}
+
+// 快速命令树
+export async function fetchTerminalCommands() {
+  const id = monitorStore.id;
+  if (!id) return;
+  if (monitorStore.terminalCommandsLoading) return;
+  monitorStore.terminalCommandsLoading = true;
+  try {
+    const data = await api(`/api/panels/${id}/terminal/commands`);
+    monitorStore.terminalCommands = Array.isArray(data) ? data : (data?.items || data || []);
+  } catch {
+    monitorStore.terminalCommands = [];
+  } finally {
+    monitorStore.terminalCommandsLoading = false;
+  }
+}
+
+// 终端配置（V2 字体 / 主题）
+export async function fetchTerminalSettings() {
+  const id = monitorStore.id;
+  if (!id) return;
+  try {
+    const data = await api(`/api/panels/${id}/terminal/settings`);
+    monitorStore.terminalSettings = data || null;
+  } catch {
+    monitorStore.terminalSettings = null;
+  }
+}
+
 // ---- 容器 ----
 // 容器列表（全量拉取，状态与名称由前端过滤）
 export async function fetchContainers() {

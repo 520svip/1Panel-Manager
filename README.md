@@ -5,7 +5,7 @@
   </picture>
 </p>
 
-一个基于 **Node.js + Vue 3 + SQLite** 的 [1Panel](https://github.com/1Panel-dev/1Panel) 面板集中管理工具，通过一个页面集中管理多台 1Panel 面板（V1 / V2 混合），支持资源监控、批量状态查看、应用与容器管理、快捷跳转，移动端自适应。
+一个基于 **Node.js + Vue 3 + SQLite** 的 [1Panel](https://github.com/1Panel-dev/1Panel) 面板集中管理工具，通过一个页面集中管理多台 1Panel 面板（V1 / V2 混合），支持资源监控、批量状态查看、应用与容器管理、主机终端、快捷跳转，移动端自适应。
 
 ---
 
@@ -21,13 +21,9 @@
 - **搜索与筛选**：按名称 / IP / 备注 / 分类搜索，按版本、状态、分类组合筛选（折叠状态本地记忆）。
 - **自动刷新**：首页（默认 5 秒）与面板管理页（默认 3 秒）支持自动刷新，开关与间隔本地持久化。
 - **应用管理**：启动 / 停止 / 重启 / 重建 / 升级 / 卸载，支持状态筛选与升级选项；V1/V2 卸载均可勾选「同时删除关联数据库」。
-- **应用商店**：搜索 / 分类筛选 / 分页浏览，支持安装应用。
-  - 安装流程自动适配：`/apps/:key` 取版本 → `/apps/detail/:id/:version/app` 取安装参数 → `/apps/install` 下发。
-  - 参数表单按类型渲染：文本 / 数字 / 密码（明文切换 + 随机生成）/ 下拉（含多选）/ 选择已安装应用（apps）与数据库服务（service 联动）。
-  - 选择 mysql / mariadb 数据库服务时展示「字符集 / 排序规则」下拉（V2 专属，数据来自 `/databases/format/options`；V1 不显示）。
-  - 切换版本自动重拉该版本的安装参数；必填参数缺失时提交前拦截。
-  - 重复安装按 1Panel 的 `limit` 字段判断：`limit === 1` 单实例（已安装即禁用），`limit !== 1` 可重复安装（显示「再次安装」）。
+- **应用商店**：搜索 / 分类筛选 / 分页浏览，支持安装应用；安装参数表单按类型自动渲染（文本 / 数字 / 密码 / 下拉 / 关联已安装应用与数据库服务），V2 支持配置 mysql / mariadb 字符集与排序规则。
 - **容器管理**：Docker 状态、容器列表与批量操作、镜像管理、一键清理。
+- **主机终端**：内置 Web 终端（xterm），可连接面板本机或已添加的远程主机，下拉选择主机后手动连接，支持快速命令，移动端底部输入栏便于输入；测试演示环境下自动禁用，防止恶意执行命令。
 - **电源操作**：重启面板 / 重启系统。
 - **后台鉴权**：密码登录、修改密码、会话失效自动登出、登录后路由恢复。
 - **并发保护**：批量刷新限流，避免请求风暴。
@@ -48,7 +44,7 @@ npm install
 npm start          # 生产：托管 dist/，端口 3000
 npm run dev        # 开发：Vite 3000 + 后端 3001（自动代理 /api）
 npm run build      # 构建前端到 dist/
-npm run test       # 演示模式（密钥掩码、禁止改密 / 改面板）
+npm run test       # 演示模式（密钥掩码、禁止改密 / 改面板 / 使用终端）
 npm run stop       # 清理占用 3000 / 3001 的残留进程
 ```
 
@@ -99,6 +95,10 @@ npm run stop       # 清理占用 3000 / 3001 的残留进程
 | **Docker 状态** | 字符串（`"Stopped"` / `"Running"`） | 对象（`{isExist, isActive}`） |
 | **镜像大小** | 预格式化字符串 | 数字字节 |
 | **容器 stats** | `GET /containers/list/stats` 按 `containerID` 合并 | 同 V1 |
+| **终端 WebSocket** | `GET /terminals?id=<主机ID>`（本地主机也是主机列表中的一条） | `GET /hosts/terminal/local`（本地）/ `GET /hosts/terminal/ssh?id=<主机ID>`（远程） |
+| **终端主机列表** | `POST /hosts/search`（含本地 127.0.0.1） | `POST /hosts/search`（仅远程主机，本地为独立节点） |
+| **快速命令** | `GET /hosts/command/tree` | `POST /core/commands/tree`（body `{type}`） |
+| **终端配置** | 无 | `POST /core/settings/terminal/search` |
 
 应用安装流程 V1/V2 通用，差异已自动适配：
 
@@ -138,7 +138,8 @@ npm run stop       # 清理占用 3000 / 3001 的残留进程
 │   │   └── dashboard/        # 面板管理页各页签
 │   │       ├── HomeTab.vue   # 主机信息 / 实时指标 / 趋势
 │   │       ├── AppsTab.vue   # 应用列表 / 升级 / 卸载 / 应用商店安装
-│   │       └── ContainersTab.vue # Docker / 容器 / 镜像
+│   │       ├── ContainersTab.vue # Docker / 容器 / 镜像
+│   │       └── TerminalTab.vue   # 主机终端（WebSocket，xterm）
 │   ├── components/           # 通用组件
 │   ├── stores/               # 状态管理 + 业务操作
 │   ├── api/                  # API 客户端封装
@@ -186,6 +187,12 @@ npm run stop       # 清理占用 3000 / 3001 的残留进程
 | POST | `/api/panels/:id/containers/prune` | 清理容器 / 镜像 |
 | GET | `/api/panels/:id/images` | 镜像列表 |
 | POST | `/api/panels/:id/images/remove` | 删除镜像（自动过滤使用中） |
+| GET | `/api/panels/:id/terminal/hosts` | 终端主机列表（本地主机 + 已添加的远程主机） |
+| GET | `/api/panels/:id/terminal/commands` | 快速命令树 |
+| GET | `/api/panels/:id/terminal/settings` | 终端配置（V2 字体 / 主题） |
+| WS | `/api/panels/:id/terminal` | 终端 WebSocket 代理（鉴权 `?token=`，透传到 1Panel 终端） |
+
+> 测试演示环境（`NODE_ENV=test`）下，终端相关接口统一返回 `403`，WebSocket 握手直接拒绝，防止恶意执行命令。
 
 ---
 
@@ -212,4 +219,5 @@ npm run stop       # 清理占用 3000 / 3001 的残留进程
 - 使用 `window.open` 打开真实地址，规避 iframe 跨站 Cookie 限制。
 - 历史趋势需面板开启监控；接口密钥需具备相应权限。
 - 数据备份：`data/panels.db`；UI 偏好（刷新 / 折叠）在浏览器本地，清缓存即重置。
-- 端口占用执行 `npm run stop` 清理；演示模式下面板密钥以掩码返回且禁止改密 / 改面板。
+- 端口占用执行 `npm run stop` 清理。
+- 演示模式（`NODE_ENV=test`）：面板密钥以掩码返回，禁止改密 / 改面板 / 使用终端（防止恶意执行命令）；登录页会显示默认密码与项目 GitHub 地址。
