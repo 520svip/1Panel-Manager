@@ -6,8 +6,18 @@
       <h1>1Panel Manager</h1>
       <p>集中管理多个 1Panel 面板</p>
       <div v-if="metaEnv?.test" class="login-hint">
-        <p>当前为测试演示环境，账号数据为演示数据</p>
-        <p>默认密码：<code>{{ metaEnv.defaultPassword }}</code></p>
+        <div class="login-hint-head">
+          <span class="login-hint-icon">🧪</span>
+          <span class="login-hint-title">测试演示环境</span>
+        </div>
+        <div class="login-hint-pwd">
+          <span class="login-hint-label">默认密码</span>
+          <code>{{ metaEnv.defaultPassword }}</code>
+        </div>
+        <a class="login-hint-github" href="https://github.com/520svip/1Panel-Manager" target="_blank" rel="noopener noreferrer" title="在 GitHub 上查看项目">
+          <span class="icon" v-html="icGithub"></span>
+          <span>GitHub 项目地址</span>
+        </a>
       </div>
       <form @submit.prevent="submitLogin">
         <div class="field">
@@ -307,20 +317,84 @@ provide('appExpose', reactive({ openEditPanel, openPanel, isTest: computed(() =>
 .login-card h1 { font-size: 20px; text-align: center; margin: 0 0 4px; }
 .login-card p { text-align: center; color: var(--muted); font-size: 13px; margin: 0 0 24px; }
 .login-hint {
-  background: #fff7ed;
+  background: linear-gradient(180deg, #fff7ed 0%, #ffedd5 100%);
   border: 1px solid #fdba74;
-  border-radius: 10px;
-  padding: 10px 14px;
-  margin-bottom: 16px;
+  border-radius: 12px;
+  padding: 12px 14px;
+  margin-bottom: 18px;
 }
-.login-hint p { margin: 2px 0; font-size: 12px; color: #9a3412; text-align: left; }
-.login-hint code {
-  background: #ffedd5;
-  padding: 1px 6px;
-  border-radius: 5px;
+.login-hint-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.login-hint-icon { font-size: 15px; line-height: 1; }
+.login-hint-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: #9a3412;
+  letter-spacing: .2px;
+}
+.login-hint-pwd {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  background: #fff;
+  border: 1px dashed #fdba74;
+  border-radius: 8px;
+  padding: 6px 10px;
+  margin-bottom: 8px;
+}
+.login-hint-label {
+  font-size: 11.5px;
+  color: #9a3412;
+  font-weight: 600;
+  flex-shrink: 0;
+}
+.login-hint-pwd code {
+  background: transparent;
+  padding: 0;
+  font-family: "SF Mono", Menlo, Consolas, monospace;
+  font-size: 13px;
+  font-weight: 700;
+  color: #c2410c;
+  letter-spacing: .5px;
+}
+.login-hint-github {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 7px 10px;
+  background: #fff;
+  border: 1px solid #fdba74;
+  border-radius: 8px;
+  color: #c2410c;
   font-size: 12px;
   font-weight: 600;
-  color: #c2410c;
+  text-decoration: none;
+  transition: background .15s, border-color .15s;
+}
+.login-hint-github:hover {
+  background: #ffedd5;
+  border-color: #fb923c;
+  text-decoration: none;
+}
+.login-hint-github .icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  line-height: 0;
+  flex-shrink: 0;
+}
+.login-hint-github .icon :deep(svg) {
+  width: 100%;
+  height: 100%;
+  display: block;
 }
 
 @media (max-width: 640px) {
