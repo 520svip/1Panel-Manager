@@ -69,9 +69,14 @@ npm run stop       # 清理占用 3000 / 3001 的残留进程
 
 <table>
   <tr>
+    <td align="center" width="33%"><img src="docs/images/login.png" alt="登录"><br>登录</td>
     <td align="center" width="33%"><img src="docs/images/home.png" alt="首页"><br>首页（面板列表）</td>
-    <td align="center" width="33%"><img src="docs/images/monitor.png" alt="面板管理"><br>面板管理</td>
-    <td align="center" width="33%"><img src="docs/images/addPanel.png" alt="添加面板"><br>添加面板</td>
+    <td align="center" width="33%"><img src="docs/images/dashboardHome.png" alt="面板管理-首页"><br>面板管理 · 主机监控</td>
+  </tr>
+  <tr>
+    <td align="center" width="33%"><img src="docs/images/dashboardApp.png" alt="面板管理-应用"><br>面板管理 · 应用</td>
+    <td align="center" width="33%"><img src="docs/images/dashboardContainers.png" alt="面板管理-容器"><br>面板管理 · 容器</td>
+    <td align="center" width="33%"><img src="docs/images/dashboardTerminal.png" alt="面板管理-终端"><br>面板管理 · 终端</td>
   </tr>
 </table>
 
