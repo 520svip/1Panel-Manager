@@ -1,6 +1,20 @@
 // 业务操作函数（从原 app.js 迁移）
 import { api, getToken, setToken } from '@/api';
 import { panelsStore, monitorStore, toast } from '@/stores';
+import { emptyHostForm } from '@/stores';
+
+// 安全 base64 解码：成功则返回解码后的明文，失败（非 base64 或解码异常）原样返回。
+// 用于编辑回显时把接口返回的 base64 凭据还原为明文，避免二次编码。
+function safeB64Decode(s) {
+  if (typeof s !== 'string' || s === '') return s;
+  try {
+    const t = atob(s);
+    // 简单校验：解码结果应可转为可见 UTF-8 字符串
+    return decodeURIComponent(escape(t));
+  } catch {
+    return s;
+  }
+}
 
 // 并发限流：最多同时执行 limit 个任务，避免大量机器同时刷新造成连接风暴
 async function mapLimit(items, limit, fn) {
@@ -761,6 +775,14 @@ export async function fetchTerminalHosts() {
     const data = await api(`/api/panels/${id}/terminal/hosts`);
     monitorStore.terminalLocal = data?.local || null;
     monitorStore.terminalHosts = data?.hosts || [];
+    // 确保当前选中的主机 key 合法：若不在可选范围（本地 + 远程列表）内，则回退到本地主机，
+    // 避免切换标签页后下拉框因找不到匹配项而显示为空。
+    const l = monitorStore.terminalLocal;
+    const localKey = l && l.id != null ? String(l.id) : 'local';
+    const allowed = new Set([localKey, ...monitorStore.terminalHosts.map((h) => String(h.id))]);
+    if (!allowed.has(monitorStore.terminalHostKey)) {
+      monitorStore.terminalHostKey = localKey;
+    }
   } catch (e) {
     toast(e.message, 'error');
     monitorStore.terminalLocal = null;
@@ -795,6 +817,272 @@ export async function fetchTerminalSettings() {
     monitorStore.terminalSettings = data || null;
   } catch {
     monitorStore.terminalSettings = null;
+  }
+}
+
+// ---- 主机列表管理（终端 Tab 内的主机增删改查） ----
+
+// 打开主机管理弹窗：加载分组 + 第一页列表
+export async function openHostManage() {
+  monitorStore.hostManageOpen = true;
+  monitorStore.hostManagePage = 1;
+  monitorStore.hostManageSearch = '';
+  monitorStore.hostManageGroup = 0;
+  monitorStore.hostManageSelected = {};
+  await Promise.all([fetchHostManageGroups(), fetchHostManageList()]);
+}
+
+export function closeHostManage() {
+  monitorStore.hostManageOpen = false;
+}
+
+// 分组下拉
+export async function fetchHostManageGroups() {
+  const id = monitorStore.id;
+  if (!id) return;
+  monitorStore.hostManageGroupsLoading = true;
+  try {
+    const data = await api(`/api/panels/${id}/terminal/hosts/groups`);
+    monitorStore.hostManageGroups = data?.items || data || [];
+  } catch {
+    monitorStore.hostManageGroups = [];
+  } finally {
+    monitorStore.hostManageGroupsLoading = false;
+  }
+}
+
+// 分页列表（带关键词 + 分组筛选）
+export async function fetchHostManageList() {
+  const id = monitorStore.id;
+  if (!id) return;
+  if (monitorStore.hostManageLoading) return;
+  monitorStore.hostManageLoading = true;
+  try {
+    const q = new URLSearchParams({
+      page: String(monitorStore.hostManagePage),
+      pageSize: String(monitorStore.hostManagePageSize),
+      groupID: String(monitorStore.hostManageGroup || 0),
+      info: monitorStore.hostManageSearch || '',
+    });
+    const data = await api(`/api/panels/${id}/terminal/hosts/manage?${q.toString()}`);
+    monitorStore.hostManageList = data?.items || [];
+    monitorStore.hostManageTotal = data?.total || 0;
+  } catch (e) {
+    toast(e.message, 'error');
+    monitorStore.hostManageList = [];
+    monitorStore.hostManageTotal = 0;
+  } finally {
+    monitorStore.hostManageLoading = false;
+  }
+}
+
+export function hostManageSearchReset() {
+  monitorStore.hostManagePage = 1;
+  fetchHostManageList();
+}
+
+// 打开新增表单
+export function openHostForm() {
+  monitorStore.hostManageEditId = 0;
+  monitorStore.hostManageForm = emptyHostForm();
+  // 默认选中接口返回的第一个分组，且分组必填
+  const groups = monitorStore.hostManageGroups || [];
+  if (groups.length > 0) {
+    monitorStore.hostManageForm.groupID = groups[0].id;
+  }
+  monitorStore.hostManageTestOk = false;
+  monitorStore.hostManageTestMsg = '';
+  monitorStore.hostManageFormOpen = true;
+}
+
+// 打开编辑表单（先从面板拉取详情以回显已保存的凭据）
+export async function openHostEditForm(row) {
+  if (!row) return;
+  const id = monitorStore.id;
+  const hid = Number(row.id) || 0;
+  monitorStore.hostManageEditId = hid;
+  monitorStore.hostManageFormOpen = true;
+  monitorStore.hostManageTestOk = false;
+  monitorStore.hostManageTestMsg = '';
+  // 先用列表行数据填充，避免详情接口慢时白屏
+  monitorStore.hostManageForm = {
+    name: row.name || '',
+    addr: row.addr || '',
+    port: row.port || 22,
+    user: row.user || 'root',
+    authMode: row.authMode || 'password',
+    password: '',
+    privateKey: '',
+    passPhrase: '',
+    groupID: Number(row.groupID) || 0,
+    description: row.description || '',
+    rememberPassword: !!row.rememberPassword,
+  };
+  if (!id || !hid) return;
+  try {
+    const detail = await api(`/api/panels/${id}/terminal/hosts/manage/${hid}`);
+    const d = detail || {};
+    // 接口返回的 privateKey/password 是 base64，回填表单时需解码为原始明文，
+    // 这样重新保存时 encodeHostPasswords 会再次正确 base64 编码（避免双重编码）。
+    monitorStore.hostManageForm = {
+      name: d.name || row.name || '',
+      addr: d.addr || row.addr || '',
+      port: d.port || row.port || 22,
+      user: d.user || row.user || 'root',
+      authMode: d.authMode || row.authMode || 'password',
+      password: safeB64Decode(d.password) || '',
+      privateKey: safeB64Decode(d.privateKey) || '',
+      passPhrase: '',
+      groupID: Number(d.groupID || row.groupID) || 0,
+      description: d.description || row.description || '',
+      rememberPassword: !!d.rememberPassword,
+    };
+  } catch {
+    // 详情获取失败（如 V1 面板不支持）时，保留列表行数据，密码留空由用户按需填写
+  }
+}
+
+// 保存（新增 / 编辑）—— 必须先通过连接测试
+export async function saveHostManage() {
+  const id = monitorStore.id;
+  if (!id) return;
+  const f = monitorStore.hostManageForm;
+  if (!f.name || !f.addr || !f.port || !f.user) {
+    toast('请填写名称、地址、端口、用户名', 'error');
+    return;
+  }
+  if (!f.groupID) {
+    toast('请选择分组', 'error');
+    return;
+  }
+  if (f.authMode === 'password' && !f.password && monitorStore.hostManageEditId === 0) {
+    toast('请填写登录密码', 'error');
+    return;
+  }
+  if (f.authMode === 'key' && !f.privateKey && monitorStore.hostManageEditId === 0) {
+    toast('请填写私钥', 'error');
+    return;
+  }
+  if (!monitorStore.hostManageTestOk) {
+    toast('请先点击「测试连接」并通过后再保存', 'error');
+    return;
+  }
+  monitorStore.hostManageSaving = true;
+  try {
+    // 编辑模式下，若凭据字段为空则不上传（避免误清空已保存的凭据）
+    const payload = {
+      name: f.name,
+      addr: f.addr,
+      port: Number(f.port) || 22,
+      user: f.user,
+      authMode: f.authMode,
+      passPhrase: f.passPhrase || '',
+      groupID: Number(f.groupID) || 0,
+      description: f.description || '',
+      rememberPassword: !!f.rememberPassword,
+    };
+    if (f.authMode === 'password') {
+      if (f.password) payload.password = f.password;
+    } else if (f.privateKey) {
+      payload.privateKey = f.privateKey;
+    }
+    if (monitorStore.hostManageEditId > 0) {
+      await api(`/api/panels/${id}/terminal/hosts/manage/${monitorStore.hostManageEditId}`, {
+        method: 'PUT',
+        body: JSON.stringify(payload),
+      });
+      toast('更新成功', 'success');
+    } else {
+      await api(`/api/panels/${id}/terminal/hosts/manage`, {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      });
+      toast('添加成功', 'success');
+    }
+    monitorStore.hostManageFormOpen = false;
+    await fetchHostManageList();
+    fetchTerminalHosts(); // 同步刷新终端下拉
+  } catch (e) {
+    toast(e.message, 'error');
+  } finally {
+    monitorStore.hostManageSaving = false;
+  }
+}
+
+// 删除选中主机
+export async function deleteHostManage() {
+  const id = monitorStore.id;
+  if (!id) return;
+  const ids = Object.keys(monitorStore.hostManageSelected)
+    .filter((k) => monitorStore.hostManageSelected[k])
+    .map(Number);
+  if (!ids.length) {
+    toast('请选择要删除的主机', 'error');
+    return;
+  }
+  if (!confirm(`确定删除选中的 ${ids.length} 台主机？`)) return;
+  try {
+    await api(`/api/panels/${id}/terminal/hosts/manage`, {
+      method: 'DELETE',
+      body: JSON.stringify({ ids }),
+    });
+    toast('删除成功', 'success');
+    monitorStore.hostManageSelected = {};
+    await fetchHostManageList();
+    fetchTerminalHosts();
+  } catch (e) {
+    toast(e.message, 'error');
+  }
+}
+
+// 测试连接（基于表单当前内容，不落库）
+export async function testHostManageConn() {
+  const id = monitorStore.id;
+  if (!id) return;
+  const f = monitorStore.hostManageForm;
+  if (!f.addr || !f.port || !f.user) {
+    toast('请填写地址、端口、用户名', 'error');
+    return;
+  }
+  if (f.authMode === 'password' && !f.password) {
+    toast('请填写登录密码', 'error');
+    return;
+  }
+  if (f.authMode === 'key' && !f.privateKey) {
+    toast('请填写私钥', 'error');
+    return;
+  }
+  monitorStore.hostManageTesting = true;
+  monitorStore.hostManageTestOk = false;
+  monitorStore.hostManageTestMsg = '';
+  try {
+    // api() 仅在后端返回 HTTP 200 时 resolve（否则抛错）；
+    // 后端已把 1Panel 的真实成败映射为 HTTP 状态，故此处 resolve 即代表连接成功。
+    await api(`/api/panels/${id}/terminal/hosts/test`, {
+      method: 'POST',
+      body: JSON.stringify({
+        name: f.name,
+        addr: f.addr,
+        port: Number(f.port) || 22,
+        user: f.user,
+        authMode: f.authMode,
+        password: f.password || '',
+        privateKey: f.privateKey || '',
+        passPhrase: f.passPhrase || '',
+        groupID: Number(f.groupID) || 0,
+        description: f.description || '',
+        rememberPassword: !!f.rememberPassword,
+      }),
+    });
+    monitorStore.hostManageTestOk = true;
+    monitorStore.hostManageTestMsg = '连接成功';
+    toast('连接测试成功', 'success');
+  } catch (e) {
+    monitorStore.hostManageTestOk = false;
+    monitorStore.hostManageTestMsg = e.message || '连接失败';
+    toast('连接测试失败：' + (e.message || '未知错误'), 'error');
+  } finally {
+    monitorStore.hostManageTesting = false;
   }
 }
 

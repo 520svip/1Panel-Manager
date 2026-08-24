@@ -24,6 +24,7 @@
 - **应用商店**：搜索 / 分类筛选 / 分页浏览，支持安装应用；安装参数表单按类型自动渲染（文本 / 数字 / 密码 / 下拉 / 关联已安装应用与数据库服务），V2 支持配置 mysql / mariadb 字符集与排序规则。
 - **容器管理**：Docker 状态、容器列表与批量操作、镜像管理、一键清理。
 - **主机终端**：内置 Web 终端（xterm），可连接面板本机或已添加的远程主机，下拉选择主机后手动连接，支持快速命令，移动端底部输入栏便于输入；测试演示环境下自动禁用，防止恶意执行命令。
+- **主机管理**：终端页内集中管理远程主机（新增 / 编辑 / 删除），支持密码与私钥认证、分组选择、连接前真实凭据校验，密码框可切换明文显示。
 - **电源操作**：重启面板 / 重启系统。
 - **后台鉴权**：密码登录、修改密码、会话失效自动登出、登录后路由恢复。
 - **并发保护**：批量刷新限流，避免请求风暴。
@@ -104,6 +105,9 @@ npm run stop       # 清理占用 3000 / 3001 的残留进程
 | **终端主机列表** | `POST /hosts/search`（含本地 127.0.0.1） | `POST /hosts/search`（仅远程主机，本地为独立节点） |
 | **快速命令** | `GET /hosts/command/tree` | `POST /core/commands/tree`（body `{type}`） |
 | **终端配置** | 无 | `POST /core/settings/terminal/search` |
+| **主机增删改** | `POST /hosts`、`POST /hosts/update`、`POST /hosts/del` | 同 V1（路径一致，`password`/`privateKey`/`passPhrase` 均 base64） |
+| **主机详情** | 无单独接口，由 `POST /hosts/search` 按 id 取出 | `POST /hosts/info`（body `{id}`） |
+| **连接测试** | `POST /hosts/test/byinfo`（凭据 base64） | 同 V1（`data:false` 表示凭据错误，需综合判断） |
 
 应用安装流程 V1/V2 通用，差异已自动适配：
 
@@ -196,6 +200,12 @@ npm run stop       # 清理占用 3000 / 3001 的残留进程
 | GET | `/api/panels/:id/terminal/commands` | 快速命令树 |
 | GET | `/api/panels/:id/terminal/settings` | 终端配置（V2 字体 / 主题） |
 | WS | `/api/panels/:id/terminal` | 终端 WebSocket 代理（鉴权 `?token=`，透传到 1Panel 终端） |
+| GET | `/api/panels/:id/terminal/hosts/manage` | 远程主机列表（分页搜索，支持关键词 + 分组筛选） |
+| POST | `/api/panels/:id/terminal/hosts/manage` | 新增主机（调用 1Panel `/hosts`，密码类字段自动 base64） |
+| GET | `/api/panels/:id/terminal/hosts/manage/:hid` | 主机详情（编辑回显；V1 由列表按 id 取出，V2 走 `/hosts/info`） |
+| PUT | `/api/panels/:id/terminal/hosts/manage/:hid` | 更新主机（调用 1Panel `/hosts/update`） |
+| DELETE | `/api/panels/:id/terminal/hosts/manage` | 批量删除主机（body `{ ids: number[] }`） |
+| POST | `/api/panels/:id/terminal/hosts/test` | 连接测试（调用 1Panel `/hosts/test/byinfo`，真实校验凭据） |
 
 > 测试演示环境（`NODE_ENV=test`）下，终端相关接口统一返回 `403`，WebSocket 握手直接拒绝，防止恶意执行命令。
 

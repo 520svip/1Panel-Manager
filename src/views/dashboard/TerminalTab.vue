@@ -20,7 +20,152 @@
       <button v-else class="btn btn-sm btn-danger" @click="disconnect">断开</button>
       <span class="badge" :class="connected ? 'online' : 'offline'"><span class="dot"></span>{{ connected ? '已连接' : '未连接' }}</span>
       <span v-if="statusText" class="count">{{ statusText }}</span>
-      <button class="btn btn-sm" :disabled="monitorStore.terminalHostsLoading" @click="reloadHosts" title="刷新主机列表">刷新</button>
+      <button class="btn btn-sm btn-icon" :class="{ spinning: monitorStore.terminalHostsLoading }" :disabled="monitorStore.terminalHostsLoading" @click="reloadHosts" title="刷新主机列表" v-html="icRefresh"></button>
+      <button class="btn btn-sm btn-outline" @click="openHostManage">主机管理</button>
+    </div>
+
+    <!-- 主机列表管理弹窗 -->
+    <div v-if="monitorStore.hostManageOpen" class="hm-modal" @click.self="closeHostManage">
+      <div class="hm-dialog">
+        <div class="hm-head">
+          <span class="hm-title">主机管理</span>
+          <button class="hm-close" @click="closeHostManage">×</button>
+        </div>
+
+        <div class="hm-toolbar">
+          <input v-model="hmSearch" class="hm-search" placeholder="搜索名称 / 地址 / 用户" @keyup.enter="onHmSearch" />
+          <select v-model="hmGroup" class="hm-group" @change="onHmSearch">
+            <option :value="0">全部分组</option>
+            <option v-for="g in monitorStore.hostManageGroups" :key="g.id" :value="g.id">{{ g.name }}</option>
+          </select>
+          <button class="btn btn-sm btn-primary" @click="openHostForm">添加主机</button>
+          <button class="btn btn-sm btn-danger" :disabled="!hasHmSelected" @click="deleteHostManage">批量删除</button>
+        </div>
+
+        <div class="hm-table-wrap">
+          <table class="hm-table">
+            <thead>
+              <tr>
+                <th style="width:36px"><input type="checkbox" :checked="allHmSelected" @change="toggleAllHm" /></th>
+                <th>名称</th>
+                <th>地址</th>
+                <th>端口</th>
+                <th>用户</th>
+                <th>分组</th>
+                <th>备注</th>
+                <th style="width:160px">操作</th>
+              </tr>
+            </thead>
+            <tbody v-if="monitorStore.hostManageLoading">
+              <tr><td colspan="8" class="hm-empty">加载中…</td></tr>
+            </tbody>
+            <tbody v-else-if="!monitorStore.hostManageList.length">
+              <tr><td colspan="8" class="hm-empty">暂无主机</td></tr>
+            </tbody>
+            <tbody v-else>
+              <tr v-for="row in monitorStore.hostManageList" :key="row.id">
+                <td><input type="checkbox" v-model="monitorStore.hostManageSelected[row.id]" /></td>
+                <td>{{ row.name }}</td>
+                <td>{{ row.addr }}</td>
+                <td>{{ row.port }}</td>
+                <td>{{ row.user }}</td>
+                <td>{{ groupName(row.groupID) }}</td>
+                <td class="hm-desc">{{ row.description }}</td>
+                <td class="hm-ops">
+                  <button class="btn btn-sm" @click="openHostEditForm(row)">编辑</button>
+                  <button class="btn btn-sm btn-danger" @click="deleteOne(row)">删除</button>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="hm-foot" v-if="hmTotalPages > 1">
+          <button class="btn btn-sm" :disabled="monitorStore.hostManagePage <= 1" @click="hmGoto(monitorStore.hostManagePage - 1)">上一页</button>
+          <span class="hm-page">第 {{ monitorStore.hostManagePage }} / {{ hmTotalPages }} 页（共 {{ monitorStore.hostManageTotal }} 台）</span>
+          <button class="btn btn-sm" :disabled="monitorStore.hostManagePage >= hmTotalPages" @click="hmGoto(monitorStore.hostManagePage + 1)">下一页</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 新增 / 编辑主机表单弹窗 -->
+    <div v-if="monitorStore.hostManageFormOpen" class="hm-modal" @click.self="monitorStore.hostManageFormOpen = false">
+      <div class="hm-dialog hm-form-dialog">
+        <div class="hm-head">
+          <span class="hm-title">{{ monitorStore.hostManageEditId > 0 ? '编辑主机' : '添加主机' }}</span>
+          <button class="hm-close" @click="monitorStore.hostManageFormOpen = false">×</button>
+        </div>
+        <div class="hm-form">
+          <div class="hm-row">
+            <label class="hm-label">名称</label>
+            <input v-model="monitorStore.hostManageForm.name" class="hm-input" placeholder="主机名称" />
+          </div>
+          <div class="hm-row">
+            <label class="hm-label">分组</label>
+            <select v-model="monitorStore.hostManageForm.groupID" class="hm-input">
+              <option v-for="g in monitorStore.hostManageGroups" :key="g.id" :value="g.id">{{ g.name }}</option>
+            </select>
+          </div>
+          <div class="hm-row">
+            <label class="hm-label">地址</label>
+            <input v-model="monitorStore.hostManageForm.addr" class="hm-input" placeholder="IP 或域名" @input="resetHmTest" />
+          </div>
+          <div class="hm-row">
+            <label class="hm-label">端口</label>
+            <input v-model.number="monitorStore.hostManageForm.port" class="hm-input" type="number" placeholder="22" @input="resetHmTest" />
+          </div>
+          <div class="hm-row">
+            <label class="hm-label">用户名</label>
+            <input v-model="monitorStore.hostManageForm.user" class="hm-input" placeholder="root" @input="resetHmTest" />
+          </div>
+          <div class="hm-row">
+            <label class="hm-label">认证方式</label>
+            <select v-model="monitorStore.hostManageForm.authMode" class="hm-input" @change="resetHmTest">
+              <option value="password">密码</option>
+              <option value="key">私钥</option>
+            </select>
+          </div>
+          <div class="hm-row" v-if="monitorStore.hostManageForm.authMode === 'password'">
+            <label class="hm-label">密码</label>
+            <div class="hm-input-wrap pwd-wrap">
+              <input v-model="monitorStore.hostManageForm.password" class="hm-input pwd-input" :type="monitorStore.hmShowPwd ? 'text' : 'password'" :placeholder="monitorStore.hostManageEditId > 0 && !monitorStore.hostManageForm.password ? '留空则不修改' : '登录密码'" @input="resetHmTest" />
+              <button type="button" class="pwd-icon pwd-eye" :title="monitorStore.hmShowPwd ? '隐藏密码' : '显示密码'" @click="monitorStore.hmShowPwd = !monitorStore.hmShowPwd" v-html="monitorStore.hmShowPwd ? icEyeOff : icEye"></button>
+            </div>
+          </div>
+          <div class="hm-row" v-else>
+            <label class="hm-label">私钥</label>
+            <textarea v-model="monitorStore.hostManageForm.privateKey" class="hm-input hm-textarea" :placeholder="monitorStore.hostManageEditId > 0 && !monitorStore.hostManageForm.privateKey ? '留空则不修改' : '私钥内容'" @input="resetHmTest"></textarea>
+          </div>
+          <div class="hm-row" v-if="monitorStore.hostManageForm.authMode === 'key'">
+            <label class="hm-label">私钥密码</label>
+            <input v-model="monitorStore.hostManageForm.passPhrase" class="hm-input" type="password" placeholder="可选" @input="resetHmTest" />
+          </div>
+          <div class="hm-row">
+            <label class="hm-label">备注</label>
+            <input v-model="monitorStore.hostManageForm.description" class="hm-input" placeholder="可选" />
+          </div>
+          <div class="hm-row hm-check">
+            <label><input type="checkbox" v-model="monitorStore.hostManageForm.rememberPassword" /> 记住密码/私钥</label>
+          </div>
+        </div>
+        <div class="hm-foot hm-form-foot">
+          <button class="btn btn-sm" :disabled="monitorStore.hostManageTesting" @click="testHostManageConn">
+            {{ monitorStore.hostManageTesting ? '测试中…' : '测试连接' }}
+          </button>
+          <span class="hm-test" v-if="monitorStore.hostManageTestMsg"
+            :class="monitorStore.hostManageTestOk ? 'ok' : 'bad'">
+            {{ monitorStore.hostManageTestOk ? '✓ ' : '✗ ' }}{{ monitorStore.hostManageTestMsg }}
+          </span>
+          <span class="hm-spacer"></span>
+          <button class="btn btn-sm" @click="monitorStore.hostManageFormOpen = false">取消</button>
+          <button class="btn btn-sm btn-primary"
+            :disabled="monitorStore.hostManageSaving || !monitorStore.hostManageTestOk"
+            :title="monitorStore.hostManageTestOk ? '' : '请先通过连接测试'"
+            @click="saveHostManage">
+            {{ monitorStore.hostManageSaving ? '保存中…' : '保存' }}
+          </button>
+        </div>
+      </div>
     </div>
 
     <!-- 快速命令 -->
@@ -79,6 +224,14 @@ import '@xterm/xterm/css/xterm.css';
 import { monitorStore, toast } from '@/stores';
 import { getToken } from '@/api';
 import { fetchTerminalHosts, fetchTerminalCommands, fetchTerminalSettings } from '@/stores/actions';
+import {
+  openHostManage, closeHostManage, fetchHostManageList, openHostForm, openHostEditForm,
+  saveHostManage, deleteHostManage, testHostManageConn,
+} from '@/stores/actions';
+import icEye from '@/assets/icons/eye.svg?raw';
+import icEyeOff from '@/assets/icons/eye-off.svg?raw';
+import icDice from '@/assets/icons/dice.svg?raw';
+import icRefresh from '@/assets/icons/refresh.svg?raw';
 
 // 测试演示环境下禁止使用终端（防止恶意输入命令）
 const appExpose = inject('appExpose', null);
@@ -87,7 +240,10 @@ const isTest = computed(() => !!appExpose?.isTest);
 const termContainer = ref(null);
 const inputEl = ref(null);
 const input = ref('');
-const hostKey = ref('local');
+const hostKey = computed({
+  get: () => monitorStore.terminalHostKey,
+  set: (v) => { monitorStore.terminalHostKey = v; },
+});
 const connected = ref(false);
 const connecting = ref(false);
 const statusText = ref('');
@@ -320,6 +476,68 @@ function reloadHosts() {
   fetchTerminalHosts();
 }
 
+// ---------- 主机列表管理 ----------
+const hmSearch = computed({
+  get: () => monitorStore.hostManageSearch,
+  set: (v) => { monitorStore.hostManageSearch = v; },
+});
+const hmGroup = computed({
+  get: () => monitorStore.hostManageGroup,
+  set: (v) => { monitorStore.hostManageGroup = Number(v) || 0; },
+});
+const hmTotalPages = computed(() => {
+  const size = monitorStore.hostManagePageSize || 10;
+  return Math.max(1, Math.ceil((monitorStore.hostManageTotal || 0) / size));
+});
+const hasHmSelected = computed(() =>
+  Object.keys(monitorStore.hostManageSelected).some((k) => monitorStore.hostManageSelected[k]));
+const allHmSelected = computed(() => {
+  const list = monitorStore.hostManageList;
+  return list.length > 0 && list.every((r) => monitorStore.hostManageSelected[r.id]);
+});
+
+function groupName(id) {
+  const g = monitorStore.hostManageGroups.find((x) => x.id === Number(id));
+  return g ? g.name : '未分组';
+}
+function onHmSearch() {
+  monitorStore.hostManagePage = 1;
+  fetchHostManageList();
+}
+function hmGoto(p) {
+  if (p < 1 || p > hmTotalPages.value) return;
+  monitorStore.hostManagePage = p;
+  fetchHostManageList();
+}
+function toggleAllHm(e) {
+  const checked = e.target.checked;
+  const sel = {};
+  monitorStore.hostManageList.forEach((r) => { sel[r.id] = checked; });
+  monitorStore.hostManageSelected = sel;
+}
+// 修改连接相关字段后，作废上一次测试结论（必须重新测试才能保存）
+function resetHmTest() {
+  monitorStore.hostManageTestOk = false;
+  monitorStore.hostManageTestMsg = '';
+}
+async function deleteOne(row) {
+  const id = monitorStore.id;
+  if (!id || !row) return;
+  if (!confirm(`确定删除主机「${row.name}」？`)) return;
+  try {
+    await import('@/api').then(({ api }) =>
+      api(`/api/panels/${id}/terminal/hosts/manage`, {
+        method: 'DELETE',
+        body: JSON.stringify({ ids: [Number(row.id)] }),
+      }));
+    toast('删除成功', 'success');
+    await fetchHostManageList();
+    fetchTerminalHosts();
+  } catch (e) {
+    toast(e.message, 'error');
+  }
+}
+
 // 终端配置异步返回后重新应用字体/主题
 watch(() => monitorStore.terminalSettings, () => applySettings());
 
@@ -375,9 +593,34 @@ onBeforeUnmount(() => {
 .term-toolbar {
   display: flex;
   align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
+  gap: 8px;
+  flex-wrap: nowrap;
+  min-width: 0;
 }
+.term-toolbar .state-select {
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.term-toolbar .btn,
+.term-toolbar .badge,
+.term-toolbar .count {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+.term-toolbar .badge {
+  padding: 3px 8px;
+  font-size: 12px;
+  gap: 4px;
+}
+.term-toolbar .badge .dot { width: 6px; height: 6px; }
+.term-toolbar .btn-icon { padding: 5px 7px; }
+.term-toolbar .btn-icon :deep(svg) { width: 15px; height: 15px; display: block; }
+.term-toolbar .btn-icon.spinning :deep(svg) { animation: spin .8s linear infinite; }
+@keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
 
 /* 快速命令 */
 .term-commands {
@@ -476,4 +719,137 @@ onBeforeUnmount(() => {
   }
   .term-input { font-size: 16px; } /* 避免 iOS 聚焦缩放 */
 }
+
+/* 主机管理弹窗 */
+.hm-modal {
+  position: fixed;
+  inset: 0;
+  background: rgba(17, 20, 30, .55);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 1000;
+  padding: 24px;
+}
+.hm-dialog {
+  width: min(900px, 100%);
+  max-height: 86vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  box-shadow: 0 18px 48px rgba(0, 0, 0, .22);
+  overflow: hidden;
+}
+.hm-form-dialog { width: min(560px, 100%); }
+.hm-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--border);
+}
+.hm-title { font-size: 15px; font-weight: 600; color: var(--text); }
+.hm-close {
+  border: none;
+  background: transparent;
+  font-size: 22px;
+  line-height: 1;
+  color: var(--muted);
+  cursor: pointer;
+  padding: 0 4px;
+}
+.hm-close:hover { color: var(--text); }
+.hm-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 18px;
+  flex-wrap: wrap;
+}
+.hm-search {
+  flex: 1;
+  min-width: 160px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  font-size: 13px;
+  background: #fbfcfe;
+  color: var(--text);
+}
+.hm-search:focus { outline: none; border-color: var(--primary); }
+.hm-group {
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  font-size: 13px;
+  background: #fbfcfe;
+  color: var(--text);
+}
+.hm-table-wrap { flex: 1; overflow: auto; padding: 0 18px; }
+.hm-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.hm-table th, .hm-table td {
+  text-align: left;
+  padding: 9px 8px;
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+}
+.hm-table th { color: var(--muted); font-weight: 600; position: sticky; top: 0; background: var(--bg); }
+.hm-table tbody tr:hover { background: #f6f8fb; }
+.hm-desc { max-width: 200px; overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
+.hm-ops { display: flex; gap: 6px; }
+.hm-empty { text-align: center; color: var(--muted); padding: 28px 0; }
+.hm-foot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  padding: 12px 24px;
+  border-top: 1px solid var(--border);
+}
+.hm-page { font-size: 13px; color: var(--muted); }
+.hm-form { padding: 16px 24px; overflow: auto; display: flex; flex-direction: column; gap: 12px; }
+.hm-row { display: flex; align-items: center; gap: 16px; }
+.hm-label { width: 90px; flex-shrink: 0; font-size: 13px; color: var(--muted); text-align: left; }
+.hm-input {
+  flex: 1;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  font-size: 13px;
+  background: #fbfcfe;
+  color: var(--text);
+}
+.hm-input:focus { outline: none; border-color: var(--primary); }
+.hm-input-wrap { flex: 1; position: relative; }
+.hm-input-wrap .hm-input { width: 100%; }
+/* 密码框内嵌眼睛图标（与应用中一致） */
+.hm-input-wrap.pwd-wrap .pwd-input { padding-right: 38px; }
+.pwd-icon {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  right: 6px;
+  width: 30px;
+  height: 30px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  transition: color .15s, background .15s;
+}
+.pwd-icon:hover { color: var(--primary, #2563eb); background: #eff6ff; }
+.pwd-icon :deep(svg) { width: 16px; height: 16px; display: block; }
+.hm-textarea { min-height: 80px; resize: vertical; font-family: Menlo, Consolas, monospace; }
+.hm-check { padding-left: 106px; }
+.hm-form-foot { justify-content: space-between; }
+.hm-spacer { flex: 1; }
+.hm-test { font-size: 12px; margin-left: 4px; }
+.hm-test.ok { color: #16a34a; }
+.hm-test.bad { color: #ef4444; }
 </style>

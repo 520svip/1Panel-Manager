@@ -50,6 +50,23 @@ export const panelsStore = reactive({
   interval: homeRefresh.interval,
 });
 
+// 主机表单初始值（新增/编辑共用）
+export function emptyHostForm() {
+  return {
+    name: '',
+    addr: '',
+    port: 22,
+    user: 'root',
+    authMode: 'password',   // password | key
+    password: '',
+    privateKey: '',
+    passPhrase: '',
+    groupID: '',
+    description: '',
+    rememberPassword: false,
+  };
+}
+
 // 监控详情页状态
 export const monitorStore = reactive({
   id: null,
@@ -65,9 +82,30 @@ export const monitorStore = reactive({
   terminalHosts: [],
   terminalHostsLoading: false,
   terminalLocal: null,       // { id:'local', name, addr, ... }
+  terminalHostKey: 'local',  // 当前选中的主机（持久化，切换标签页不丢失）
   terminalCommands: [],
   terminalCommandsLoading: false,
   terminalSettings: null,
+  // 主机列表管理（终端 Tab 内的「主机管理」弹窗）
+  hostManageOpen: false,       // 管理弹窗开关
+  hostManageList: [],          // 主机列表
+  hostManageTotal: 0,
+  hostManagePage: 1,
+  hostManagePageSize: 10,
+  hostManageSearch: '',        // 关键词（名称/地址/用户）
+  hostManageGroup: 0,          // 分组筛选，0 = 全部
+  hostManageGroups: [],        // 分组下拉
+  hostManageGroupsLoading: false,
+  hostManageLoading: false,
+  hostManageFormOpen: false,   // 新增/编辑表单弹窗
+  hostManageSaving: false,
+  hostManageTesting: false,
+  hostManageEditId: 0,         // 0 = 新增，>0 = 编辑
+  hostManageForm: emptyHostForm(),
+  hostManageSelected: {},      // 列表选中态 { id: true }
+  hostManageTestOk: false,     // 最近一次连接测试是否成功（成功才允许保存）
+  hostManageTestMsg: '',
+  hmShowPwd: false,            // 是否明文显示密码
   // 应用相关
   apps: [],
   appsLoading: false,

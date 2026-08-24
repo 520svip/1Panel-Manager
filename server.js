@@ -16,6 +16,7 @@ import {
   listContainerStats,
   searchAppStore, getAppTags, getAppDetail, getAppByKey, installApp, getAppServices, getDatabaseFormatOptions,
   searchTerminalHosts, getTerminalCommandTree, getTerminalSettings, buildTerminalWs,
+  searchHostManage, testHostConn, createHost, updateHost, deleteHosts, searchHostGroups, getHostDetail,
 } from './lib/panelApi.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -823,6 +824,133 @@ app.get('/api/panels/:id/terminal/settings', requireAuth, denyTerminalInTest, as
   if (!panel) return res.status(404).json({ code: 404, message: '面板不存在' });
   const r = await getTerminalSettings(panel);
   res.json({ code: 200, data: r.ok ? r.data : null });
+});
+
+// 主机分组列表（下拉筛选用）
+app.get('/api/panels/:id/terminal/hosts/groups', requireAuth, denyTerminalInTest, async (req, res) => {
+  const panel = getPanel(Number(req.params.id));
+  if (!panel) return res.status(404).json({ code: 404, message: '面板不存在' });
+  const r = await searchHostGroups(panel);
+  const raw = r.ok
+    ? (Array.isArray(r.data?.items) ? r.data.items : (Array.isArray(r.data) ? r.data : []))
+    : [];
+  const groups = raw
+    .filter((g) => g && g.name)
+    .map((g) => ({ id: Number(g.id) || 0, name: String(g.name) }));
+  res.json({ code: 200, data: groups, total: groups.length });
+});
+
+// 主机详情（编辑时拉取已保存的凭据，V2 走 /hosts/info）
+app.get('/api/panels/:id/terminal/hosts/manage/:hid', requireAuth, denyTerminalInTest, async (req, res) => {
+  const panel = getPanel(Number(req.params.id));
+  if (!panel) return res.status(404).json({ code: 404, message: '面板不存在' });
+  const r = await getHostDetail(panel, Number(req.params.hid));
+  if (!r.ok) {
+    return res.status(r.code === 401 ? 401 : 400).json({ code: r.code, message: r.message });
+  }
+  const h = r.data || {};
+  res.json({
+    code: 200,
+    data: {
+      id: Number(h.id) || 0,
+      name: h.name || '',
+      addr: h.addr || '',
+      port: h.port || 22,
+      user: h.user || '',
+      authMode: h.authMode || 'password',
+      groupID: Number(h.groupID) || 0,
+      groupName: h.groupName || '',
+      description: h.description || '',
+      rememberPassword: !!h.rememberPassword,
+      password: h.password || '',
+      privateKey: h.privateKey || '',
+    },
+  });
+});
+
+// 主机列表管理：分页搜索（支持关键词 + 分组筛选）
+app.get('/api/panels/:id/terminal/hosts/manage', requireAuth, denyTerminalInTest, async (req, res) => {
+  const panel = getPanel(Number(req.params.id));
+  if (!panel) return res.status(404).json({ code: 404, message: '面板不存在' });
+  const page = Number(req.query.page) || 1;
+  const pageSize = Number(req.query.pageSize) || 10;
+  const groupID = Number(req.query.groupID) || 0;
+  const info = (req.query.info || '').toString().trim();
+  const r = await searchHostManage(panel, { page, pageSize, groupID, info });
+  if (!r.ok) {
+    return res.status(r.code === 401 ? 401 : 500).json({ code: r.code, message: r.message });
+  }
+  const items = Array.isArray(r.data?.items) ? r.data.items : (Array.isArray(r.data) ? r.data : []);
+  const total = r.data?.total != null ? Number(r.data.total) : items.length;
+  const list = items.map((h) => ({
+    id: Number(h.id) || 0,
+    name: h.name || h.addr || '',
+    addr: h.addr || '',
+    port: h.port || 22,
+    user: h.user || '',
+    authMode: h.authMode || 'password',
+    groupID: Number(h.groupID) || 0,
+    groupName: h.groupName || '',
+    description: h.description || '',
+    rememberPassword: !!h.rememberPassword,
+    // 若面板返回了凭据则一并带出，便于编辑时回显（部分面板出于安全不返回）
+    password: h.password || '',
+    privateKey: h.privateKey || '',
+  }));
+  res.json({ code: 200, data: { items: list, total } });
+});
+
+// 测试主机连接（不落库，调用 1Panel 的 /hosts/test/byinfo 真实校验连通性与凭据）
+// 1Panel 的 password/passPhrase 需 base64 编码，已在 lib/panelApi.testHostConn 内处理。
+app.post('/api/panels/:id/terminal/hosts/test', requireAuth, denyTerminalInTest, async (req, res) => {
+  const panel = getPanel(Number(req.params.id));
+  if (!panel) return res.status(404).json({ code: 404, message: '面板不存在' });
+  const r = await testHostConn(panel, req.body || {});
+  // 1Panel V2 的 /hosts/test/byinfo 即使凭据错误也返回 code:200，真正的结果在 data（布尔）。
+  // 因此需综合判断：code!=200 视为失败；code==200 但 data===false 也视为连接失败。
+  const connected = r.ok && (typeof r.data !== 'boolean' ? true : r.data);
+  if (connected) {
+    res.json({ code: 200, data: true, message: r.message || '连接成功' });
+  } else {
+    const msg = r.message && r.message !== '' ? r.message : '连接失败（请检查地址、端口、用户名或密码）';
+    res.status(400).json({ code: 400, data: false, message: msg });
+  }
+});
+
+// 创建主机
+app.post('/api/panels/:id/terminal/hosts/manage', requireAuth, denyTerminalInTest, async (req, res) => {
+  const panel = getPanel(Number(req.params.id));
+  if (!panel) return res.status(404).json({ code: 404, message: '面板不存在' });
+  const r = await createHost(panel, req.body || {});
+  if (!r.ok) {
+    return res.status(r.code === 401 ? 401 : 500).json({ code: r.code, message: r.message, data: r.data });
+  }
+  res.json({ code: 200, data: r.data, message: r.message || '添加成功' });
+});
+
+// 更新主机
+app.put('/api/panels/:id/terminal/hosts/manage/:hid', requireAuth, denyTerminalInTest, async (req, res) => {
+  const panel = getPanel(Number(req.params.id));
+  if (!panel) return res.status(404).json({ code: 404, message: '面板不存在' });
+  const data = { ...(req.body || {}), id: Number(req.params.hid) };
+  const r = await updateHost(panel, data);
+  if (!r.ok) {
+    return res.status(r.code === 401 ? 401 : 500).json({ code: r.code, message: r.message, data: r.data });
+  }
+  res.json({ code: 200, data: r.data, message: r.message || '更新成功' });
+});
+
+// 删除主机（body: { ids: number[] }）
+app.delete('/api/panels/:id/terminal/hosts/manage', requireAuth, denyTerminalInTest, async (req, res) => {
+  const panel = getPanel(Number(req.params.id));
+  if (!panel) return res.status(404).json({ code: 404, message: '面板不存在' });
+  const ids = Array.isArray(req.body?.ids) ? req.body.ids : [];
+  if (!ids.length) return res.status(400).json({ code: 400, message: '未选择要删除的主机' });
+  const r = await deleteHosts(panel, ids);
+  if (!r.ok) {
+    return res.status(r.code === 401 ? 401 : 500).json({ code: r.code, message: r.message, data: r.data });
+  }
+  res.json({ code: 200, data: r.data, message: r.message || '删除成功' });
 });
 
 // SPA 回退（非 API 的 GET 请求返回 index.html）
