@@ -3,6 +3,15 @@ import { reactive, computed, watch } from 'vue';
 import { getToken, setToken } from '@/api';
 import { STORAGE_KEYS } from '@/utils/storageKeys';
 
+// 面板页签枚举，避免散落的字符串字面量
+export const TAB = {
+  HOME: 'home',
+  APPS: 'apps',
+  CONTAINERS: 'containers',
+  TERMINAL: 'terminal',
+};
+export const TAB_LIST = [TAB.HOME, TAB.APPS, TAB.CONTAINERS, TAB.TERMINAL];
+
 // 认证状态
 export const auth = reactive({
   token: getToken(),
@@ -77,7 +86,7 @@ export const monitorStore = reactive({
   lastUpdate: null,
   interval: dashboardRefresh.interval,
   autoRefresh: dashboardRefresh.autoRefresh,
-  activeTab: 'home', // home | apps | containers | terminal
+  activeTab: TAB.HOME, // TAB.HOME | TAB.APPS | TAB.CONTAINERS | TAB.TERMINAL
   // 终端相关
   terminalHosts: [],
   terminalHostsLoading: false,

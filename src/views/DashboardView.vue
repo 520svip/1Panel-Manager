@@ -32,23 +32,23 @@
 
     <template v-else>
       <div class="tabs">
-        <button class="tab" :class="{ active: monitorStore.activeTab === 'home' }" @click="switchTab('home')">首页</button>
-        <button class="tab" :class="{ active: monitorStore.activeTab === 'apps' }" @click="switchTab('apps')">应用</button>
-        <button class="tab" :class="{ active: monitorStore.activeTab === 'containers' }" @click="switchTab('containers')">容器</button>
-        <button class="tab" :class="{ active: monitorStore.activeTab === 'terminal' }" @click="switchTab('terminal')">终端</button>
+        <button class="tab" :class="{ active: monitorStore.activeTab === TAB.HOME }" @click="switchTab(TAB.HOME)">首页</button>
+        <button class="tab" :class="{ active: monitorStore.activeTab === TAB.APPS }" @click="switchTab(TAB.APPS)">应用</button>
+        <button class="tab" :class="{ active: monitorStore.activeTab === TAB.CONTAINERS }" @click="switchTab(TAB.CONTAINERS)">容器</button>
+        <button class="tab" :class="{ active: monitorStore.activeTab === TAB.TERMINAL }" @click="switchTab(TAB.TERMINAL)">终端</button>
       </div>
 
-      <HomeTab v-if="monitorStore.activeTab === 'home'" />
-      <AppsTab v-if="monitorStore.activeTab === 'apps'" />
-      <ContainersTab v-if="monitorStore.activeTab === 'containers'" />
-      <TerminalTab v-if="monitorStore.activeTab === 'terminal'" />
+      <HomeTab v-if="monitorStore.activeTab === TAB.HOME" />
+      <AppsTab v-if="monitorStore.activeTab === TAB.APPS" />
+      <ContainersTab v-if="monitorStore.activeTab === TAB.CONTAINERS" />
+      <TerminalTab v-if="monitorStore.activeTab === TAB.TERMINAL" />
     </template>
   </div>
 </template>
 
 <script setup>
 import { computed, onMounted, onUnmounted, watch } from 'vue';
-import { useRouter } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 import HomeTab from './dashboard/HomeTab.vue';
 import AppsTab from './dashboard/AppsTab.vue';
 import ContainersTab from './dashboard/ContainersTab.vue';
@@ -57,9 +57,12 @@ import { monitorStore, panelsStore } from '@/stores';
 import icBack from '@/assets/icons/chevron-left.svg?raw';
 import {
   fetchMonitor, fetchApps, fetchContainerStats, fetchDockerStatus, fetchContainers,
+  fetchTerminalHosts,
 } from '@/stores/actions';
+import { TAB, TAB_LIST } from '@/stores';
 
 const router = useRouter();
+const route = useRoute();
 
 const props = defineProps({ id: { type: [String, Number], default: null } });
 
@@ -74,12 +77,29 @@ function back() {
   router.push('/');
 }
 
+// 按 tab 拉取对应数据（首页拉监控，其余页签各自请求；终端页签由 TerminalTab 自行初始化）
+function loadTabData(tab) {
+  switch (tab) {
+    case TAB.APPS:
+      fetchApps();
+      break;
+    case TAB.CONTAINERS:
+      fetchDockerStatus();
+      fetchContainers();
+      break;
+    case TAB.TERMINAL:
+      fetchTerminalHosts();
+      break;
+    default: // home
+      fetchMonitor();
+  }
+}
+
 function switchTab(tab) {
   monitorStore.activeTab = tab;
-  if (tab === 'home') fetchMonitor();
-  else if (tab === 'apps') fetchApps();
-  else if (tab === 'containers') { fetchDockerStatus(); fetchContainers(); }
-  // 终端页签由 TerminalTab 自行初始化（主机列表 / 快速命令 / 配置）
+  // 同步到 URL 参数，刷新页面可回到当前 tab
+  router.replace({ query: { ...route.query, tab } });
+  loadTabData(tab);
 }
 
 let monitorTimer = null;
@@ -87,8 +107,8 @@ function startMonitorRefresh() {
   stopMonitorRefresh();
   if (monitorStore.autoRefresh) {
     monitorTimer = setInterval(() => {
-      if (monitorStore.activeTab === 'home') fetchMonitor();
-      else if (monitorStore.activeTab === 'containers') fetchContainerStats();
+      if (monitorStore.activeTab === TAB.HOME) fetchMonitor();
+      else if (monitorStore.activeTab === TAB.CONTAINERS) fetchContainerStats();
     }, Math.max(1, monitorStore.interval) * 1000);
   }
 }
@@ -114,14 +134,18 @@ onMounted(() => {
   monitorStore.dockerStatus = null;
   monitorStore.images = [];
   monitorStore.showImages = false;
-  monitorStore.activeTab = 'home';
+  // 初始化当前 tab：优先使用 URL 参数 ?tab=，否则默认首页
+  monitorStore.activeTab = TAB_LIST.includes(route.query.tab) ? route.query.tab : TAB.HOME;
   monitorStore.error = null;
-  // 终端状态重置
+  // 终端状态重置（需在拉取数据前完成，避免覆盖刚获取的结果）
   monitorStore.terminalHosts = [];
   monitorStore.terminalLocal = null;
   monitorStore.terminalCommands = [];
   monitorStore.terminalSettings = null;
+  // 头部「主机在线」状态依赖监控数据，任意 tab 进入都先拉一次监控
   fetchMonitor();
+  // 再根据当前 tab 拉取对应内容（首页已在 fetchMonitor 中处理，避免重复请求）
+  if (monitorStore.activeTab !== TAB.HOME) loadTabData(monitorStore.activeTab);
   startMonitorRefresh();
 });
 onUnmounted(stopMonitorRefresh);

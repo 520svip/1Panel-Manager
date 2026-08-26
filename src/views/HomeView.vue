@@ -132,6 +132,7 @@ import { fetchMonitor } from '@/stores/actions';
 import { fmt, colorFor } from '@/utils/format';
 import { STORAGE_KEYS } from '@/utils/storageKeys';
 import { getToken } from '@/api';
+import { TAB } from '@/stores';
 
 const router = useRouter();
 const appExpose = inject('appExpose', null);
@@ -185,7 +186,7 @@ function gotoMonitor(id) {
   monitorStore.data = null;
   monitorStore.stats = null;
   monitorStore.apps = [];
-  monitorStore.activeTab = 'home';
+  monitorStore.activeTab = TAB.HOME;
   router.push('/dashboard/' + id);
   fetchMonitor();
 }
