@@ -55,6 +55,67 @@ npm run stop       # 清理占用 3000 / 3001 的残留进程
 
 ---
 
+## 4.1 Docker / Docker Compose 部署
+
+提供两种容器部署方式，数据库（`data/`）与日志（`logs/`）均通过挂载卷持久化。
+
+### 方式一：Docker Compose（推荐）
+
+仓库已包含 `docker-compose.yml`，直接使用官方镜像 `nameless520/1panel-manager:latest`：
+
+```bash
+# 启动（自动拉取镜像并在后台运行）
+docker compose up -d
+
+# 停止并移除容器（数据卷保留）
+docker compose down
+
+# 查看日志
+docker compose logs -f
+```
+
+如需自定义后台密码，在当前目录创建 `.env` 文件写入：
+
+```bash
+DEFAULT_PASSWORD=你的密码
+```
+
+Compose 已映射端口 `3000`、挂载 `./data` 与 `./logs`。
+
+### 方式二：Docker 命令
+
+```bash
+docker run -d \
+  --name 1panel-manager \
+  --restart unless-stopped \
+  -p 3000:3000 \
+  -e DEFAULT_PASSWORD=admin123 \
+  -e TZ=Asia/Shanghai \
+  -v $(pwd)/data:/app/data \
+  -v $(pwd)/logs:/app/logs \
+  nameless520/1panel-manager:latest
+```
+
+### 本地构建镜像
+
+若需自行构建（不使用 Docker Hub 镜像），在仓库根目录执行：
+
+```bash
+# 用 Compose 本地构建
+docker compose build
+docker compose up -d
+
+# 或用 docker 命令直接构建
+docker build -t 1panel-manager:latest -f docker/Dockerfile .
+docker run -d --name 1panel-manager -p 3000:3000 \
+  -v $(pwd)/data:/app/data -v $(pwd)/logs:/app/logs \
+  1panel-manager:latest
+```
+
+> 镜像基于多阶段构建（`node:24-alpine`），`dist/` 在前端构建阶段生成，`.dockerignore` 已排除本地 `dist` / `node_modules`，无需本地预构建。
+
+---
+
 ## 5. 使用说明
 
 1. 输入密码登录，点击「添加面板」填写名称、地址、版本、密钥等信息。
