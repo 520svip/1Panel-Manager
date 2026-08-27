@@ -114,6 +114,31 @@ docker run -d --name 1panel-manager -p 3000:3000 \
 
 > 镜像基于多阶段构建（`node:24-alpine`），`dist/` 在前端构建阶段生成，`.dockerignore` 已排除本地 `dist` / `node_modules`，无需本地预构建。
 
+### 自动构建与发布（GitHub Actions）
+
+本项目配置了 CI：在 GitHub 上为仓库打 **语义化版本 tag**（如 `v1.0.0`）并推送后，会自动触发 `.github/workflows/docker-publish.yml`：
+
+- 基于 `docker/Dockerfile` 构建 `linux/amd64` 与 `linux/arm64` 双架构镜像；
+- 推送到 Docker Hub 仓库 `520svip/1panel-manager`，并自动打上以下标签：
+  - `1.0.0`（版本号）、`latest`；
+- 使用 GitHub Actions 缓存加速后续构建。
+
+前置条件（仓库 Settings → Secrets and variables → Actions 中配置）：
+
+| Secret | 说明 |
+| --- | --- |
+| `DOCKERHUB_USERNAME` | Docker Hub 用户名（如 `520svip`） |
+| `DOCKERHUB_TOKEN` | Docker Hub 访问令牌（Account Settings → Security → New Access Token） |
+
+打 tag 触发示例：
+
+```bash
+git tag v1.0.0
+git push origin v1.0.0
+```
+
+推送后可在仓库 **Actions** 标签页查看构建进度，完成后即可在 Docker Hub 看到对应镜像。
+
 ---
 
 ## 5. 使用说明
@@ -193,7 +218,13 @@ docker run -d --name 1panel-manager -p 3000:3000 \
 ├── start.js                  # 启动入口（加载 .env、处理 node:sqlite 标志）
 ├── stop.js                   # 停止脚本：清理占用 3000/3001 端口的进程
 ├── server.js                 # Express 后端服务与路由
+├── index.html                # Vite 前端入口 HTML
 ├── vite.config.js            # Vite 配置（端口 / 代理 / 分包）
+├── ecosystem.config.js       # PM2 进程管理配置
+├── docker-compose.yml        # Docker Compose 编排（使用 Docker Hub 镜像）
+├── .env.example              # 环境变量示例（PORT / DEFAULT_PASSWORD 等）
+├── .dockerignore             # 构建上下文排除（dist / node_modules 等）
+├── package.json              # 依赖与脚本
 ├── lib/                      # 后端核心
 │   ├── db.js                 # SQLite 数据访问（node:sqlite）
 │   ├── auth.js               # 登录鉴权与会话管理
@@ -214,8 +245,14 @@ docker run -d --name 1panel-manager -p 3000:3000 \
 │   ├── stores/               # 状态管理 + 业务操作
 │   ├── api/                  # API 客户端封装
 │   └── utils/                # 工具函数（格式化 / 本地缓存键名等）
+├── public/                   # 静态资源（Vite 原样拷贝）
+├── docker/                   # 容器构建
+│   └── Dockerfile            # 多阶段构建（node:24-alpine），CI 与本地构建共用
 ├── dist/                     # 构建产物（npm run build）
 ├── docs/                     # Swagger 文档 + 界面截图
+├── .github/                  # GitHub Actions 工作流
+│   └── workflows/
+│       └── docker-publish.yml # 打 tag 自动构建并推送镜像到 Docker Hub
 └── data/                     # 运行时生成（panels.db）
 ```
 
