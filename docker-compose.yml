@@ -1,0 +1,37 @@
+# 1Panel-Manager 容器编排
+# 用法：
+#   docker compose up -d        # 启动
+#   docker compose down         # 停止并移除容器
+#   docker compose pull         # 拉取最新镜像（若使用远程镜像）
+#   docker compose build        # 本地构建镜像（需配合下方 build 段）
+#
+# 镜像来源二选一：
+#   1. 直接用已构建好的镜像（默认）：取消注释 image，注释掉 build
+#   2. 本地构建：注释掉 image，取消注释 build
+
+services:
+  1panel-manager:
+    image: nameless520/1panel-manager:latest
+    # 如需本地构建，注释掉上面 image 行，取消注释下面 build 段
+    # build:
+    #   context: .
+    #   dockerfile: docker/Dockerfile
+    container_name: 1panel-manager
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      # 可选：覆盖默认后台密码（默认 admin123）
+      - DEFAULT_PASSWORD=${DEFAULT_PASSWORD:-admin123}
+      # 时区（与 Dockerfile 内 TZ 一致，便于日志按北京时间轮转）
+      - TZ=Asia/Shanghai
+    volumes:
+      # 持久化 sqlite 数据库
+      - ./data:/app/data
+      # 持久化日志
+      - ./logs:/app/logs
+    # 如需限制资源，可取消注释
+    # deploy:
+    #   resources:
+    #     limits:
+    #       memory: 512M

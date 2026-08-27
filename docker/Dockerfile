@@ -48,7 +48,8 @@ RUN npm ci --omit=dev && npm cache clean --force
 
 COPY server.js start.js stop.js ecosystem.config.js ./
 COPY lib ./lib
-COPY dist ./dist
+# dist 由 builder 阶段构建产生，需从 builder 阶段拷贝（不要从构建上下文 COPY，否则会被 .dockerignore 排除）
+COPY --from=builder /app/dist ./dist
 
 # sqlite 数据库目录与日志目录，分别挂载独立卷持久化
 VOLUME ["/app/data", "/app/logs"]
