@@ -61,7 +61,7 @@ npm run stop       # 清理占用 3000 / 3001 的残留进程
 
 ### 方式一：Docker Compose（推荐）
 
-仓库已包含 `docker-compose.yml`，直接使用官方镜像 `nameless520/1panel-manager:latest`：
+仓库已包含 `docker-compose.yml`，直接使用官方镜像 `520svip/1panel-manager:latest`：
 
 ```bash
 # 启动（自动拉取镜像并在后台运行）
@@ -93,7 +93,7 @@ docker run -d \
   -e TZ=Asia/Shanghai \
   -v $(pwd)/data:/app/data \
   -v $(pwd)/logs:/app/logs \
-  nameless520/1panel-manager:latest
+  520svip/1panel-manager:latest
 ```
 
 ### 本地构建镜像

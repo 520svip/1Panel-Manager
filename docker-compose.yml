@@ -11,7 +11,7 @@
 
 services:
   1panel-manager:
-    image: nameless520/1panel-manager:latest
+    image: 520svip/1panel-manager:latest
     # 如需本地构建，注释掉上面 image 行，取消注释下面 build 段
     # build:
     #   context: .
