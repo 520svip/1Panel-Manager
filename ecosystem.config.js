@@ -32,6 +32,9 @@ export const apps = [
     out_file: path.join(__dirname, 'logs', 'out.log'),
     error_file: path.join(__dirname, 'logs', 'error.log'),
     log_date_format: 'YYYY-MM-DD HH:mm:ss.SSS',
+    // pm2-logrotate 相关：单文件 20M 触发轮转（与模块 max_size 配合）
+    max_size: '20M',
+    // 轮转后文件名追加时间戳，避免覆盖；压缩由模块统一处理
     node_args: nodeArgs,
   },
 ];

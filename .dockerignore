@@ -1,0 +1,12 @@
+node_modules
+dist
+data
+logs
+.git
+.gitignore
+.github
+*.md
+docs
+docker
+.env
+.DS_Store
